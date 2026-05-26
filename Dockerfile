@@ -5,11 +5,8 @@ FROM --platform=$BUILDPLATFORM node:20-alpine AS frontend-build
 WORKDIR /app/emby-actor-ui
 COPY emby-actor-ui/package*.json ./
 RUN --mount=type=cache,id=emby-toolkit-npm-cache,target=/root/.npm \
-    if [ -f package-lock.json ]; then \
-      npm ci --prefer-offline --no-audit --no-fund --legacy-peer-deps; \
-    else \
-      npm install --prefer-offline --no-audit --no-fund --legacy-peer-deps; \
-    fi
+    npm ci --prefer-offline --no-audit --no-fund --legacy-peer-deps || \
+    npm install --prefer-offline --no-audit --no-fund --legacy-peer-deps
 COPY emby-actor-ui/ ./
 RUN --mount=type=cache,id=emby-toolkit-vite-cache,target=/app/emby-actor-ui/node_modules/.vite \
     npm run build
