@@ -32,6 +32,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 自动同步 package-lock.json 与 package.json
+      - name: Sync package-lock.json
+        run: npm install --package-lock-only --legacy-peer-deps
+
       # 只登录 GHCR
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
