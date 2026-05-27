@@ -4,7 +4,7 @@
 :root {
   --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
   --card-scale: 1;
-  --app-bg-color: var(--n-body-color, #101014);
+  --app-bg-color: var(--n-body-color, #FEF8F0);
   --layout-panel-bg-color: var(--card-bg-color, rgba(20, 25, 45, 0.55));
   --card-backdrop-filter: blur(20px);
 }
@@ -55,7 +55,7 @@
 /* === 基础 === */
 html, body, #app {
   min-height: 100%;
-  background: var(--app-bg-color, var(--n-body-color, #101014)) !important;
+  background: var(--app-bg-color, #FEF8F0) !important;
   background-attachment: fixed !important;
   font-family: var(--font-family);
   -webkit-font-smoothing: antialiased;
@@ -404,29 +404,23 @@ html.light .n-dialog .n-card {
 }
 
 /* Radio 按钮组玻璃化 — 无分隔线、液态玻璃选中态 */
-.n-radio-group--button-type {
-  gap: 0;
-  background: var(--card-bg-color) !important;
-  border-radius: var(--radius-card) !important;
-  padding: 3px;
-  backdrop-filter: blur(16px) saturate(130%);
-  -webkit-backdrop-filter: blur(16px) saturate(130%);
-  border: 1px solid var(--card-border-color);
-}
-.n-radio-group--button-type .n-radio-button {
+.n-radio-group .n-radio-button {
   border: none !important;
-  border-radius: calc(var(--radius-card) - 3px) !important;
+  border-right: none !important;
+  border-radius: 10px !important;
   margin: 0 !important;
   background: transparent !important;
   backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.n-radio-group--button-type .n-radio-button::before,
-.n-radio-group--button-type .n-radio-button::after {
+.n-radio-group .n-radio-button::before,
+.n-radio-group .n-radio-button::after {
   display: none !important;
 }
-.n-radio-group--button-type .n-radio-button.n-radio-button--checked {
+.n-radio-group .n-radio-button__dot {
+  display: none !important;
+}
+.n-radio-group .n-radio-button.n-radio-button--checked {
   background: rgba(128, 128, 128, 0.12) !important;
   backdrop-filter: blur(20px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
