@@ -382,6 +382,43 @@ html.light .n-dialog .n-card {
 
 /* === 通用 iOS 组件样式 === */
 
+/* 提示/通知/对话框 iOS 圆角 */
+.n-message {
+  border-radius: var(--radius-card) !important;
+}
+.n-notification {
+  border-radius: var(--radius-card) !important;
+}
+.n-dialog:not(.n-card) {
+  border-radius: var(--radius-modal) !important;
+}
+.n-data-table {
+  border-radius: var(--radius-card) !important;
+  overflow: hidden;
+}
+
+/* 通用设置标签页字体加粗加大 */
+.settings-tabs.n-tabs--line-type .n-tabs-tab {
+  font-size: 15px !important;
+  font-weight: 590 !important;
+}
+
+/* Radio 按钮组玻璃化 (媒体整理/统一订阅等) */
+.n-radio-group--button-type .n-radio-button {
+  border-radius: var(--radius-input) !important;
+  transition: all 0.2s ease;
+}
+.n-radio-group--button-type .n-radio-button:not(.n-radio-button--checked) {
+  background: var(--card-bg-color) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* 操作提示等 n-alert 统一圆角 */
+.n-alert {
+  border-radius: var(--radius-card) !important;
+}
+
 /* 输入框 iOS 化 */
 .n-input {
   border-radius: var(--radius-input) !important;
