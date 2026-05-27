@@ -98,7 +98,7 @@
         :collapsed-width="isMobile ? 0 : 64"
         :width="240"
         :show-trigger="isMobile ? false : 'arrow-circle'"
-        content-style="padding-top: 12px;"
+        content-style="padding-top: 4px;"
         :native-scrollbar="false"
         :collapsed="collapsed"
         @update:collapsed="val => collapsed = val"
@@ -959,7 +959,7 @@ const setRandomTheme = () => {
   --n-item-height: 40px !important;
 }
 
-/* 分组标题 */
+/* 分组标题 — 收窄间距 */
 .ios-menu .n-menu-item-group-title {
   font-size: 12px;
   font-weight: 590;
@@ -967,48 +967,53 @@ const setRandomTheme = () => {
   text-transform: uppercase;
   color: var(--text-color) !important;
   opacity: 0.4;
-  padding: 20px 20px 6px 20px !important;
+  padding: 16px 16px 4px 16px !important;
 }
 
 .ios-menu .n-menu-item-group:first-child .n-menu-item-group-title {
-  padding-top: 4px !important;
+  padding-top: 0 !important;
 }
 
-/* 菜单项 */
+/* 菜单项 — 收窄间距 */
 .ios-menu .n-menu-item {
-  margin: 0 8px 4px 8px !important;
+  margin: 0 6px 2px 6px !important;
 }
 
 .ios-menu .n-menu-item-content {
   font-size: 13px !important;
-  border-radius: var(--radius-card) !important;
+  border-radius: 10px !important;
   padding: 0 12px !important;
-  overflow: hidden !important;
-  backdrop-filter: blur(16px) saturate(130%);
-  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  position: relative !important;
+  overflow: visible !important;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
-/* 菜单项 hover */
+/* 菜单项 hover — 极淡玻璃背景 */
 .ios-menu .n-menu-item-content:hover {
-  background: rgba(128, 128, 128, 0.06) !important;
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(128, 128, 128, 0.05) !important;
 }
 
-/* 菜单项 active — 液态玻璃 */
-.ios-menu .n-menu-item-content--selected,
-.ios-menu .n-menu-item-content--child-active {
-  background: rgba(128, 128, 128, 0.10) !important;
-  border-radius: var(--radius-card) !important;
-  backdrop-filter: blur(24px) saturate(150%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+/* 菜单项 active — 用 ::before 伪元素做选中态，不被裁剪 */
+.ios-menu .n-menu-item-content--selected::before,
+.ios-menu .n-menu-item-content--child-active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background: rgba(128, 128, 128, 0.10);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
-.ios-menu .n-menu-item-content--selected:hover,
-.ios-menu .n-menu-item-content--child-active:hover {
-  background: rgba(128, 128, 128, 0.14) !important;
+.ios-menu .n-menu-item-content--selected:hover::before,
+.ios-menu .n-menu-item-content--child-active:hover::before {
+  background: rgba(128, 128, 128, 0.16);
 }
 
 .ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
@@ -1033,20 +1038,42 @@ const setRandomTheme = () => {
   color: var(--accent-color) !important;
 }
 
-/* 折叠态 — 液态玻璃 */
+/* 确保子菜单文字在 ::before 上方 */
+.ios-menu .n-menu-item-content--selected .n-menu-item-content__inner,
+.ios-menu .n-menu-item-content--child-active .n-menu-item-content__inner,
+.ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
+.ios-menu .n-menu-item-content--child-active .n-menu-item-content__icon {
+  position: relative;
+  z-index: 1;
+}
+
+/* 折叠态 — 图标居中 + 液态玻璃 */
 .ios-menu.n-menu--collapsed .n-menu-item {
-  margin: 0 auto 4px auto !important;
+  display: flex !important;
+  justify-content: center !important;
+  margin: 0 0 4px 0 !important;
 }
 
 .ios-menu.n-menu--collapsed .n-menu-item-content {
-  justify-content: center;
+  justify-content: center !important;
   padding: 6px !important;
-  backdrop-filter: blur(16px) saturate(130%);
-  -webkit-backdrop-filter: blur(16px) saturate(130%);
+  width: 44px !important;
+  margin: 0 auto !important;
+  border-radius: 10px !important;
 }
 
-.ios-menu.n-menu--collapsed .n-menu-item-content--selected,
-.ios-menu.n-menu--collapsed .n-menu-item-content--child-active {
+.ios-menu.n-menu--collapsed .n-menu-item-content--selected::before,
+.ios-menu.n-menu--collapsed .n-menu-item-content--child-active::before {
+  border-radius: inherit;
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: rgba(128, 128, 128, 0.10);
   backdrop-filter: blur(24px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
