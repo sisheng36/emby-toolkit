@@ -421,8 +421,14 @@ html.light .n-dialog .n-card {
   letter-spacing: 0.2px;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
-.n-radio-group .n-radio-button:not(:last-child) {
+.n-radio-group .n-radio-button:not(:last-child),
+.n-radio-group.n-radio-group--button-type .n-radio-button:not(:last-child) {
   border-right: none !important;
+  border: none !important;
+}
+.n-radio-group .n-radio-button:not(:first-child),
+.n-radio-group.n-radio-group--button-type .n-radio-button:not(:first-child) {
+  border-left: none !important;
 }
 .n-radio-group .n-radio-button::before,
 .n-radio-group .n-radio-button::after {
