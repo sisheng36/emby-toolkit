@@ -435,6 +435,28 @@ html.light .n-dialog .n-card {
   border-radius: var(--radius-input) !important;
 }
 
+/* 下拉弹出菜单玻璃化 */
+.n-base-select-menu {
+  border-radius: var(--radius-card) !important;
+  overflow: hidden;
+  background: var(--card-bg-color) !important;
+  backdrop-filter: var(--card-backdrop-filter, blur(20px) saturate(150%)) !important;
+  -webkit-backdrop-filter: var(--card-backdrop-filter, blur(20px) saturate(150%)) !important;
+  border: 1px solid var(--card-border-color) !important;
+  box-shadow: 0 8px 32px var(--card-shadow-color) !important;
+}
+.n-base-select-option {
+  border-radius: var(--radius-inner) !important;
+  margin: 2px 6px;
+  transition: background 0.15s ease;
+}
+.n-base-select-option.n-base-select-option--selected {
+  background: rgba(128, 128, 128, 0.12) !important;
+}
+.n-base-select-option.n-base-select-option--active {
+  background: rgba(128, 128, 128, 0.06) !important;
+}
+
 /* 按钮 */
 .n-button {
   border-radius: var(--radius-button) !important;
