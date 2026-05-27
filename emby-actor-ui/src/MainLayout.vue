@@ -76,7 +76,7 @@
             <n-button @click="setRandomTheme" circle size="small"><template #icon><n-icon :component="ShuffleIcon" /></template></n-button>
           </template>
 
-          <n-switch :value="props.isDark" @update:value="v => emit('update:is-dark', v)" size="small">
+          <n-switch :value="props.isDark" @update:value="v => emit('update:is-dark', v)">
             <template #checked-icon><n-icon :component="MoonIcon" /></template>
             <template #unchecked-icon><n-icon :component="SunnyIcon" /></template>
           </n-switch>
@@ -980,8 +980,10 @@ const setRandomTheme = () => {
 }
 
 .ios-menu .n-menu-item-content {
-  border-radius: 10px !important;
+  font-size: 13px !important;
+  border-radius: var(--radius-card) !important;
   padding: 0 12px !important;
+  overflow: hidden !important;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
@@ -994,6 +996,7 @@ const setRandomTheme = () => {
 .ios-menu .n-menu-item-content--selected,
 .ios-menu .n-menu-item-content--child-active {
   background: rgba(128, 128, 128, 0.12) !important;
+  border-radius: var(--radius-card) !important;
 }
 
 .ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
