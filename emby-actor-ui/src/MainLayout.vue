@@ -983,7 +983,7 @@ const setRandomTheme = () => {
   font-size: 13px !important;
   border-radius: 10px !important;
   padding: 0 12px !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   position: relative !important;
   backdrop-filter: blur(16px) saturate(130%);
   -webkit-backdrop-filter: blur(16px) saturate(130%);
@@ -995,13 +995,26 @@ const setRandomTheme = () => {
   background: rgba(128, 128, 128, 0.05) !important;
 }
 
-/* 菜单项 active — 用 ::before 伪元素做选中态，不被裁剪 */
+/* 菜单项 active — ::before 伪元素不被裁剪 */
 .ios-menu .n-menu-item-content--selected,
 .ios-menu .n-menu-item-content--child-active {
-  background: rgba(128, 128, 128, 0.12) !important;
-  border-radius: 10px !important;
+  background: transparent !important;
   backdrop-filter: blur(24px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+}
+
+.ios-menu .n-menu-item-content--selected::before,
+.ios-menu .n-menu-item-content--child-active::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background: rgba(128, 128, 128, 0.12);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 .ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
