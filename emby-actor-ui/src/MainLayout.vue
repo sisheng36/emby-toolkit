@@ -956,42 +956,37 @@ const setRandomTheme = () => {
 
 /* ================= iOS 侧边栏菜单 ================= */
 .ios-menu {
-  --n-item-height: 28px !important;
+  --n-item-height: 40px !important;
 }
 
-/* 分组子项容器去除额外缩进 */
-.ios-menu .n-menu-item-group__children {
-  padding: 0 !important;
-}
-
-/* 分组标题 — 极致紧凑 */
+/* 分组标题 */
 .ios-menu .n-menu-item-group-title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 590;
   letter-spacing: 0.5px;
   text-transform: uppercase;
   color: var(--text-color) !important;
-  opacity: 0.35;
-  padding: 12px 16px 2px 16px !important;
-  line-height: 1.2 !important;
+  opacity: 0.4;
+  padding: 20px 20px 6px 20px !important;
 }
 
 .ios-menu .n-menu-item-group:first-child .n-menu-item-group-title {
-  padding-top: 0 !important;
+  padding-top: 4px !important;
 }
 
-/* 菜单项 — 极致紧凑 */
+/* 菜单项 */
 .ios-menu .n-menu-item {
-  margin: 0 4px 1px 4px !important;
+  margin: 0 8px 4px 8px !important;
 }
 
 .ios-menu .n-menu-item-content {
-  font-size: 16px !important;
-  border-radius: 8px !important;
-  padding: 0 8px !important;
-  min-height: 24px !important;
+  font-size: 13px !important;
+  border-radius: 10px !important;
+  padding: 0 12px !important;
+  overflow: hidden !important;
   position: relative !important;
-  overflow: visible !important;
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
@@ -1001,26 +996,22 @@ const setRandomTheme = () => {
 }
 
 /* 菜单项 active — 用 ::before 伪元素做选中态，不被裁剪 */
-.ios-menu .n-menu-item-content--selected::before,
-.ios-menu .n-menu-item-content--child-active::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 0;
-  background: rgba(128, 128, 128, 0.10);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+.ios-menu .n-menu-item-content--selected,
+.ios-menu .n-menu-item-content--child-active {
+  background: rgba(128, 128, 128, 0.12) !important;
+  border-radius: 10px !important;
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
 }
 
-.ios-menu .n-menu-item-content--selected:hover::before,
-.ios-menu .n-menu-item-content--child-active:hover::before {
-  background: rgba(128, 128, 128, 0.16);
+.ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
+.ios-menu .n-menu-item-content--child-active .n-menu-item-content__icon {
+  filter: drop-shadow(0 0 4px var(--accent-glow-color));
+}
+
+.ios-menu .n-menu-item-content--selected:hover,
+.ios-menu .n-menu-item-content--child-active:hover {
+  background: rgba(128, 128, 128, 0.18) !important;
 }
 
 .ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
@@ -1030,7 +1021,7 @@ const setRandomTheme = () => {
 
 /* 菜单文字 */
 .ios-menu .n-menu-item-content__icon {
-  font-size: 16px !important;
+  font-size: 18px !important;
   color: var(--text-color) !important;
   opacity: 0.6;
   transition: opacity 0.2s;
@@ -1045,61 +1036,19 @@ const setRandomTheme = () => {
   color: var(--accent-color) !important;
 }
 
-/* 确保子菜单文字在 ::before 上方 */
-.ios-menu .n-menu-item-content--selected .n-menu-item-content__inner,
-.ios-menu .n-menu-item-content--child-active .n-menu-item-content__inner,
-.ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
-.ios-menu .n-menu-item-content--child-active .n-menu-item-content__icon {
-  position: relative;
-  z-index: 1;
-}
-
-/* 折叠态 — 图标绝对居中 + 液态玻璃 */
+/* 折叠态 */
 .ios-menu.n-menu--collapsed .n-menu-item {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  margin: 0 0 3px 0 !important;
-  text-align: center !important;
+  margin: 0 auto 4px auto !important;
 }
 
 .ios-menu.n-menu--collapsed .n-menu-item-content {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 6px !important;
-  width: 40px !important;
-  height: 40px !important;
-  border-radius: 10px !important;
-  text-align: center !important;
+  justify-content: center;
+  padding: 0 !important;
 }
 
-.ios-menu.n-menu--collapsed .n-menu-item-content .n-menu-item-content__icon {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  margin: 0 !important;
+.ios-menu.n-menu--collapsed .n-menu-item-content__icon {
   font-size: 20px !important;
-  opacity: 0.8;
-  width: 20px !important;
-  height: 20px !important;
-}
-
-.ios-menu.n-menu--collapsed .n-menu-item-content--selected::before,
-.ios-menu.n-menu--collapsed .n-menu-item-content--child-active::before {
-  border-radius: inherit;
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-  z-index: 0;
-  background: rgba(128, 128, 128, 0.10);
-  backdrop-filter: blur(24px) saturate(150%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  opacity: 0.7;
 }
 
 /* ================= 移动端侧栏 (iOS Files 抽屉风格) ================= */
