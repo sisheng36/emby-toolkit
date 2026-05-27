@@ -956,33 +956,35 @@ const setRandomTheme = () => {
 
 /* ================= iOS 侧边栏菜单 ================= */
 .ios-menu {
-  --n-item-height: 40px !important;
+  --n-item-height: 34px !important;
 }
 
-/* 分组标题 — 收窄间距 */
+/* 分组标题 — 极致紧凑 */
 .ios-menu .n-menu-item-group-title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 590;
   letter-spacing: 0.5px;
   text-transform: uppercase;
   color: var(--text-color) !important;
-  opacity: 0.4;
-  padding: 16px 16px 4px 16px !important;
+  opacity: 0.35;
+  padding: 12px 16px 2px 16px !important;
+  line-height: 1.2 !important;
 }
 
 .ios-menu .n-menu-item-group:first-child .n-menu-item-group-title {
   padding-top: 0 !important;
 }
 
-/* 菜单项 — 收窄间距 */
+/* 菜单项 — 极致紧凑 */
 .ios-menu .n-menu-item {
-  margin: 0 6px 2px 6px !important;
+  margin: 0 6px 1px 6px !important;
 }
 
 .ios-menu .n-menu-item-content {
   font-size: 13px !important;
-  border-radius: 10px !important;
-  padding: 0 12px !important;
+  border-radius: 8px !important;
+  padding: 0 10px !important;
+  min-height: 30px !important;
   position: relative !important;
   overflow: visible !important;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
@@ -1047,19 +1049,35 @@ const setRandomTheme = () => {
   z-index: 1;
 }
 
-/* 折叠态 — 图标居中 + 液态玻璃 */
+/* 折叠态 — 图标绝对居中 + 液态玻璃 */
 .ios-menu.n-menu--collapsed .n-menu-item {
   display: flex !important;
+  align-items: center !important;
   justify-content: center !important;
-  margin: 0 0 4px 0 !important;
+  margin: 0 0 3px 0 !important;
+  text-align: center !important;
 }
 
 .ios-menu.n-menu--collapsed .n-menu-item-content {
+  display: inline-flex !important;
+  align-items: center !important;
   justify-content: center !important;
   padding: 6px !important;
-  width: 44px !important;
-  margin: 0 auto !important;
+  width: 40px !important;
+  height: 40px !important;
   border-radius: 10px !important;
+  text-align: center !important;
+}
+
+.ios-menu.n-menu--collapsed .n-menu-item-content .n-menu-item-content__icon {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  font-size: 20px !important;
+  opacity: 0.8;
+  width: 20px !important;
+  height: 20px !important;
 }
 
 .ios-menu.n-menu--collapsed .n-menu-item-content--selected::before,
@@ -1077,11 +1095,6 @@ const setRandomTheme = () => {
   backdrop-filter: blur(24px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-
-.ios-menu.n-menu--collapsed .n-menu-item-content__icon {
-  font-size: 20px !important;
-  opacity: 0.8;
 }
 
 /* ================= 移动端侧栏 (iOS Files 抽屉风格) ================= */
