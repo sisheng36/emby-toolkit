@@ -671,7 +671,7 @@ def _auto_check_and_report_local_shares(client: SharedCenterClient, max_records:
                     # 自动补 raw + 登记中心。
                     try:
                         cfg, headers = sr._center_headers()
-                        sr._upload_share_raw_ffprobe_to_center(record['id'], cfg, headers, force=False)
+                        sr._upload_share_raw_ffprobe_to_center(record['id'], cfg, headers, force=True)
                     except Exception as e:
                         logger.debug(f"  ➜ [共享资源维护] 自动上传 raw 失败，继续尝试登记中心: {e}")
                     try:
@@ -856,12 +856,13 @@ def _dedupe_values(*vals) -> List[str]:
 
 
 def _has_existing_share_for_gap(gap: Dict[str, Any], candidate: Dict[str, Any] | None = None, files: List[Dict[str, Any]] | None = None) -> bool:
-    """判断中心缺口是否已经有本机分享在处理。返回 True 就绝对不再自动 share_create。"""
+    """判断中心缺口是否已经有本机分享在处理（包含已取消的记录，作为黑名单防止死循环）。"""
     return shared_share_db.has_existing_share_for_gap(
         gap or {},
         candidate or {},
         files or [],
-        statuses=_active_share_statuses(),
+        # 👇 【修改】加上 cancelled，只要曾经分享过并被淘汰了，就不再自动分享
+        statuses=_active_share_statuses() + ['cancelled', 'cancel_failed', 'deleted'],
     )
 
 
@@ -1013,6 +1014,7 @@ def _auto_share_center_open_gaps(client: SharedCenterClient, limit: int = 80) ->
                     'item_type': candidate.get('share_item_type') or candidate.get('item_type') or 'Movie',
                     'parent_series_tmdb_id': standard_identity.get('parent_series_tmdb_id') or candidate.get('parent_series_tmdb_id'),
                     'season_number': candidate.get('season_number'),
+                    'episode_number': candidate.get('episode_number'),
                     'title': standard_identity.get('title') or candidate.get('standard_title') or candidate.get('title') or root_name,
                     'release_year': standard_identity.get('release_year') or candidate.get('release_year'),
                     'status': 'pending_review',

@@ -8,6 +8,7 @@ import time
 import threading
 import uuid
 import socket
+from datetime import datetime
 from typing import Dict, Any, List
 
 import requests
@@ -2663,7 +2664,6 @@ def api_list_my_shares():
         page=int(request.args.get('page', 1) or 1),
         page_size=int(request.args.get('page_size', 30) or 30),
     )
-    # 展示层也用 media_metadata 标准标题兜底，旧记录无需迁移即可显示为“TMDb 标准片名 + 年份”。
     for item in items:
         try:
             identity = _standard_share_identity(item)
@@ -2675,6 +2675,23 @@ def api_list_my_shares():
                 item['tmdb_id'] = str(identity.get('tmdb_id'))
             if identity.get('parent_series_tmdb_id'):
                 item['parent_series_tmdb_id'] = identity.get('parent_series_tmdb_id')
+                
+            # 👇 【修改】增强版老数据兼容：JSON提取不到就用正则从文件名提取
+            if item.get('episode_number') is None:
+                ep = None
+                if item.get('raw_json'):
+                    raw = item['raw_json']
+                    ep = (raw.get('standard_identity') or {}).get('episode_number') or \
+                         (raw.get('manual_payload') or {}).get('episode_number') or \
+                         (raw.get('auto_gap') or {}).get('episode_number')
+                
+                # 终极兜底：如果 JSON 里没有，直接从 root_name 或 title 里正则提取 (例如 S01E27 -> 27)
+                if ep is None:
+                    ep = _guess_episode_number(item.get('root_name') or item.get('title'))
+                    
+                if ep is not None:
+                    item['episode_number'] = ep
+                    
         except Exception:
             pass
     return jsonify({"success": True, "items": items, "total": total})
@@ -2799,6 +2816,7 @@ def api_manual_create_share():
         'item_type': data.get('item_type') or 'Season',
         'parent_series_tmdb_id': standard_identity.get('parent_series_tmdb_id') or data.get('parent_series_tmdb_id'),
         'season_number': data.get('season_number'),
+        'episode_number': data.get('episode_number'),
         'title': standard_title,
         'release_year': standard_year,
         'status': 'pending_review',
@@ -2947,7 +2965,7 @@ def api_report_share_to_center(record_id):
         return jsonify({"success": False, "message": "分享包内没有可登记的视频文件；已尝试从115目录和本地缓存补扫但仍未命中，请确认 root_fid 是季目录且 p115_filesystem_cache 已同步该目录"}), 400
 
     # 登记中心前先上传 raw_ffprobe_json；同时用 raw.format.size 回填本地 size=0 的条目。
-    raw_summary = _upload_share_raw_ffprobe_to_center(record_id, cfg, headers, force=False)
+    raw_summary = _upload_share_raw_ffprobe_to_center(record_id, cfg, headers, force=True)
     # 重新读取 items，确保 size/raw_ffprobe_uploaded 是最新状态。
     items = shared_share_db.list_share_items(record_id)
 
@@ -3041,7 +3059,28 @@ def api_report_share_to_center(record_id):
             'has_raw_ffprobe': bool(item.get('raw_ffprobe_uploaded')),
         }
         try:
-            resp = requests.post(f"{cfg['center_url']}/api/v1/sources/register", headers=headers, json=payload, **_center_request_kwargs(20))
+            resp = requests.post(
+                f"{cfg['center_url']}/api/v1/sources/register",
+                headers=headers,
+                json=payload,
+                **_center_request_kwargs(20)
+            )
+
+            # 中心提示 raw 缺失时，强制重传 raw 后再登记一次
+            if resp.status_code == 400 and 'raw_ffprobe_json required before source register' in (resp.text or ''):
+                raw_retry = _upload_item_raw_ffprobe_to_center(item, cfg, headers, force=True)
+                if raw_retry.get('ok'):
+                    payload['has_raw_ffprobe'] = True
+                    resp = requests.post(
+                        f"{cfg['center_url']}/api/v1/sources/register",
+                        headers=headers,
+                        json=payload,
+                        **_center_request_kwargs(20)
+                    )
+                else:
+                    errors.append(f"{item.get('file_name')}: raw重传失败 {raw_retry.get('message')}")
+                    continue
+
             if not resp.ok:
                 errors.append(f"{item.get('file_name')}: HTTP {resp.status_code} {resp.text[:120]}")
                 continue
@@ -3597,6 +3636,25 @@ def _center_is_pack_like_row(item: Dict[str, Any]) -> bool:
 
 
 
+def _center_created_ts(item: Dict[str, Any]) -> float:
+    value = (item or {}).get('created_at')
+    if not value:
+        return 0.0
+    if hasattr(value, 'timestamp'):
+        try:
+            return float(value.timestamp())
+        except Exception:
+            return 0.0
+    text = str(value).strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        return float(datetime.fromisoformat(text).timestamp())
+    except Exception:
+        return 0.0
+
+
+
 def _center_infer_episode_number(item: Dict[str, Any]):
     """从中心源记录里尽量推断单集集号，用于修复历史误登记的“假剧集包”。"""
     item = item or {}
@@ -3728,7 +3786,11 @@ def _collapse_center_season_pack_rows(items: List[Dict[str, Any]]) -> List[Dict[
 
         rows_sorted = sorted(rows, key=lambda r: (1 if r.get('raw_ffprobe_json') else 0, int(r.get('size') or 0)), reverse=True)
         rep = dict(rows_sorted[0])
+        newest_row = max(rows, key=_center_created_ts)
+        if newest_row.get('created_at'):
+            rep['created_at'] = newest_row.get('created_at')
         total_size = 0
+        total_success = 0
         episode_numbers = []
         source_ids = []
         tmdb_ids = []
@@ -3739,6 +3801,7 @@ def _collapse_center_season_pack_rows(items: List[Dict[str, Any]]) -> List[Dict[
                 total_size += int(r.get('size') or 0)
             except Exception:
                 pass
+            total_success += int(r.get('success_count') or 0)
             sid = r.get('source_id')
             if sid:
                 source_ids.append(sid)
@@ -3765,6 +3828,7 @@ def _collapse_center_season_pack_rows(items: List[Dict[str, Any]]) -> List[Dict[
         rep['pack_tmdb_ids'] = unique_tmdb_ids
         rep['share_type'] = 'season_pack'
         rep['is_collapsed_pack'] = True
+        rep['success_count'] = total_success
         if not has_any_episode and not unique_eps:
             rep['pack_note'] = f"同一分享码下 {len(rows)} 个文件"
 
@@ -3887,7 +3951,7 @@ def _merge_rows_by_source_id(base_rows: List[Dict[str, Any]], raw_rows: List[Dic
     return merged
 
 
-def _load_center_sources_for_display(client, *, keyword: str = '', tmdb_id: str = '', display_type: str = '', status: str = 'alive,pending', limit: int = 30, offset: int = 0) -> Dict[str, Any]:
+def _load_center_sources_for_display(client, *, keyword: str = '', tmdb_id: str = '', display_type: str = '', status: str = 'alive,pending', order_by: str = 'latest', limit: int = 30, offset: int = 0) -> Dict[str, Any]:
     """按展示口径加载中心资源库。
 
     中心接口是按 shared_sources 原始文件分页，前端需要按“电影 / 剧集包 / 单集”展示。
@@ -3911,6 +3975,7 @@ def _load_center_sources_for_display(client, *, keyword: str = '', tmdb_id: str 
             tmdb_id=tmdb_id or '',
             item_type='',
             status=status or 'alive,pending',
+            order_by=order_by,
             limit=raw_page_size,
             offset=raw_offset,
             include_raw=False,
@@ -3928,6 +3993,15 @@ def _load_center_sources_for_display(client, *, keyword: str = '', tmdb_id: str 
         expanded = _expand_center_pack_page_items(client, raw_rows, status=status)
         collapsed = _collapse_center_season_pack_rows(expanded)
         display_rows = [r for r in collapsed if _center_match_display_type(r, display_type)]
+        if order_by == 'popular':
+            display_rows.sort(key=lambda r: (int(r.get('success_count') or 0), _center_created_ts(r)), reverse=True)
+        elif order_by == 'name':
+            display_rows.sort(key=lambda r: (str(r.get('title') or ''), -_center_created_ts(r)))
+        elif order_by == 'size':
+            display_rows.sort(key=lambda r: (int(r.get('size') or 0), _center_created_ts(r)), reverse=True)
+        else:
+            display_rows.sort(key=lambda r: (_center_created_ts(r), str(r.get('source_id') or '')), reverse=True)
+            
         if len(display_rows) >= target_count:
             break
         raw_offset += len(page_items)
@@ -4049,6 +4123,7 @@ def api_center_sources():
             tmdb_id=request.args.get('tmdb_id', ''),
             display_type=request.args.get('item_type', ''),
             status=request.args.get('status', 'alive,pending'),
+            order_by=request.args.get('order_by', 'latest'),
             limit=int(request.args.get('limit', 30) or 30),
             offset=int(request.args.get('offset', 0) or 0),
         )
