@@ -30,7 +30,7 @@
               </n-space>
               <n-space align="center">
                 <label>排序:</label>
-                <n-radio-group v-model:value="filters['sort_by']" :disabled="isSearchMode">
+                <n-radio-group v-model:value="filters['sort_by']" :disabled="isSearchMode" class="discover-sort-group">
                   <n-radio-button value="popularity.desc" label="热度降序" />
                   <n-radio-button value="popularity.asc" label="热度升序" />
                   <n-radio-button :value="mediaType === 'movie' ? 'primary_release_date.desc' : 'first_air_date.desc'" label="上映日期降序" />
@@ -1206,5 +1206,9 @@ onUnmounted(() => {
   .filter-section label {
     min-width: 60px;
   }
+}
+.discover-sort-group {
+  flex-wrap: wrap;
+  gap: 4px;
 }
 </style>
