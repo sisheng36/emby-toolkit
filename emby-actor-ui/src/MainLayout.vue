@@ -956,7 +956,12 @@ const setRandomTheme = () => {
 
 /* ================= iOS 侧边栏菜单 ================= */
 .ios-menu {
-  --n-item-height: 34px !important;
+  --n-item-height: 28px !important;
+}
+
+/* 分组子项容器去除额外缩进 */
+.ios-menu .n-menu-item-group__children {
+  padding: 0 !important;
 }
 
 /* 分组标题 — 极致紧凑 */
@@ -977,14 +982,14 @@ const setRandomTheme = () => {
 
 /* 菜单项 — 极致紧凑 */
 .ios-menu .n-menu-item {
-  margin: 0 6px 1px 6px !important;
+  margin: 0 4px 1px 4px !important;
 }
 
 .ios-menu .n-menu-item-content {
-  font-size: 13px !important;
+  font-size: 16px !important;
   border-radius: 8px !important;
-  padding: 0 10px !important;
-  min-height: 30px !important;
+  padding: 0 8px !important;
+  min-height: 24px !important;
   position: relative !important;
   overflow: visible !important;
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
@@ -1025,7 +1030,7 @@ const setRandomTheme = () => {
 
 /* 菜单文字 */
 .ios-menu .n-menu-item-content__icon {
-  font-size: 18px !important;
+  font-size: 16px !important;
   color: var(--text-color) !important;
   opacity: 0.6;
   transition: opacity 0.2s;
