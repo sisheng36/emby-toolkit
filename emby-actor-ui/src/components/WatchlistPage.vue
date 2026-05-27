@@ -1,745 +1,1868 @@
-<!-- src/components/DatabaseStats.vue -->
+<!-- src/components/WatchlistPage.vue -->
 <template>
-  <!-- ================================================================================== -->
-  <!-- 视图 A: PC 端 (宽屏) -->
-  <!-- ================================================================================== -->
-  <n-layout v-if="!isMobile" content-style="padding: 24px; background-color: transparent;">
-    <div class="database-stats-page">
-      <n-page-header title="数据看板" subtitle="了解您媒体库的核心数据统计" style="margin-bottom: 24px;">
+  <n-layout :content-style="{ padding: isMobile ? '12px' : '24px' }">
+    <div class="watchlist-page">
+      <n-page-header>
+        <template #title>
+          <n-space align="center">
+            <span>智能追剧列表</span>
+            <n-tag v-if="filteredWatchlist.length > 0" type="info" round :bordered="false" size="small">
+              {{ filteredWatchlist.length }} 部
+            </n-tag>
+          </n-space>
+        </template>
+        <n-alert v-if="!isMobile" title="操作提示" type="info" style="margin-top: 24px;">
+          <li>本模块高度自动化，几乎无需人工干涉。新入库剧集，会自动判断是否完结，未完结剧集会进入追剧列表，并根据状态自动处理。</li>
+          <li>当剧集完结后，会转入已完结列表，后台可以设置定时刷新剧集元数据以及有新季上线会自动转成追剧中，并从上线之日开始自动订阅新季。</li>
+        </n-alert>
+        <template #extra>
+          <n-space>
+            <n-dropdown
+              v-if="selectedItems.length > 0"
+              trigger="click"
+              :options="batchActions"
+              @select="handleBatchAction"
+            >
+              <n-button type="primary">
+                批量操作 ({{ selectedItems.length }})
+                <template #icon><n-icon :component="CaretDownIcon" /></template>
+              </n-button>
+            </n-dropdown>
+            <n-radio-group v-model:value="currentView" size="small">
+              <n-radio-button value="inProgress">追剧中</n-radio-button>
+              <n-radio-button value="completed">已完结</n-radio-button>
+            </n-radio-group>
+            <n-popconfirm @positive-click="addAllSeriesToWatchlist">
+              <template #trigger>
+                <n-button size="small" :loading="isAddingAll">
+                  <template #icon><n-icon :component="ScanIcon" /></template>
+                  一键扫描
+                </n-button>
+              </template>
+              确定要扫描 Emby 选定的媒体库中的所有剧集吗？<br />
+              此操作会忽略已在列表中的剧集，只添加新的。
+            </n-popconfirm>
+
+            <n-button size="small" @click="triggerBackfillTask" :loading="isBackfilling">
+              <template #icon><n-icon :component="BackfillIcon" /></template>
+              补全旧季
+            </n-button>
+
+            <n-button size="small" @click="triggerAllWatchlistUpdate" :loading="isBatchUpdating">
+              <template #icon><n-icon :component="SyncOutline" /></template>
+              刷新追剧
+            </n-button>
+            <n-button size="small" @click="openConfigModal">
+              <template #icon><n-icon :component="SettingsIcon" /></template>
+              策略配置
+            </n-button>
+          </n-space>
+        </template>
       </n-page-header>
-      
-      <n-grid :x-gap="24" :y-gap="24" :cols="4">
+      <n-divider />
+
+      <n-space :wrap="true" :size="[20, 12]" style="margin-bottom: 20px;">
+        <n-input v-model:value="searchQuery" placeholder="按名称搜索..." clearable style="min-width: 200px;" />
         
-        <!-- 左侧核心数据卡片 -->
-        <n-gi :span="2">
-          <n-card :bordered="false" class="dashboard-card">
-            <template #header>
-              <span class="card-title">核心数据</span>
-              <n-spin v-if="loading.core || loading.library || loading.system" size="small" style="float: right" />
-            </template>
-            <div class="core-card-stack">
-              <!-- 顶部关键指标 -->
-              <div class="inner-section-card hero-stats-card">
-                <n-grid :cols="2" :x-gap="12">
-                <n-gi>
-                  <n-statistic label="已缓存媒体" class="centered-statistic">
-                    <span class="stat-value">{{ stats.media_library.cached_total }}</span>
-                  </n-statistic>
-                </n-gi>
-                <n-gi>
-                  <n-statistic label="已备份媒体信息" class="centered-statistic">
-                    <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">
-                      <span class="stat-value">{{ stats.media_library.mediainfo_backed_up_total }}</span>
-                      <n-tag 
-                        v-if="stats.media_library.mediainfo_hits_total > 0" 
-                        type="success" 
-                        size="small" 
-                        round 
-                        :bordered="false" 
-                        style="font-size: 12px; height: 20px; padding: 0 6px;"
-                      >
-                        命中 {{ stats.media_library.mediainfo_hits_total }} 次
-                      </n-tag>
-                    </div>
-                  </n-statistic>
-                </n-gi>
-                </n-grid>
-              </div>
-  
-              <n-divider />
-  
-              <!-- 媒体库概览 -->
-              <div class="inner-section-card media-overview-card">
-                <div class="section-title">媒体库概览</div>
-                <n-grid :cols="2" :x-gap="24" class="media-overview-grid" style="margin-top: 12px; align-items: center;">
-                  <n-gi>
-                    <v-chart class="chart" :option="resolutionChartOptions" autoresize style="height: 180px;" />
-                  </n-gi>
-                  <n-gi>
-                    <n-space vertical justify="center" style="height: 100%;">
-                      <n-grid :cols="3" :x-gap="12" :y-gap="16">
-                        <!-- 电影 -->
-                        <n-gi>
-                          <n-statistic label="电影">
-                            <template #prefix>
-                              <n-icon-wrapper :size="20" :border-radius="5" color="rgba(32, 128, 240, 0.15)">
-                                <n-icon :size="14" :component="FilmOutline" color="#2080f0" />
-                              </n-icon-wrapper>
-                            </template>
-                            {{ stats.media_library.movies_in_library }}
-                          </n-statistic>
-                        </n-gi>
-                        <!-- 剧集 -->
-                        <n-gi>
-                          <n-statistic label="剧集">
-                            <template #prefix>
-                              <n-icon-wrapper :size="20" :border-radius="5" color="rgba(24, 160, 88, 0.15)">
-                                <n-icon :size="14" :component="TvOutline" color="#18a058" />
-                              </n-icon-wrapper>
-                            </template>
-                            {{ stats.media_library.series_in_library }}
-                          </n-statistic>
-                        </n-gi>
-                        <!-- 总集数 -->
-                        <n-gi>
-                          <n-statistic label="总集数">
-                            <template #prefix>
-                              <n-icon-wrapper :size="20" :border-radius="5" color="rgba(240, 160, 32, 0.15)">
-                                <n-icon :size="14" :component="LayersOutline" color="#f0a020" />
-                              </n-icon-wrapper>
-                            </template>
-                            {{ stats.media_library.episodes_in_library }}
-                          </n-statistic>
-                        </n-gi>
-                      </n-grid>
-                    </n-space>
-                  </n-gi>
-                </n-grid>
-              </div>
-  
-              <n-divider />
-  
-              <!-- 系统日志与缓存 -->
-              <div class="inner-section-card system-cache-card">
-                <div class="section-title">系统日志与缓存</div>
-                <n-space justify="space-around" style="width: 100%; margin-top: 12px;">
-                  <n-statistic label="翻译缓存" class="centered-statistic" :value="stats.system.translation_cache_count" />
-                  <n-statistic label="已处理" class="centered-statistic" :value="stats.system.processed_log_count" />
-                  <n-statistic label="待复核" class="centered-statistic" :value="stats.system.failed_log_count" />
-                </n-space>
-              </div>
-            </div>
-          </n-card>
-        </n-gi>
+        <n-select
+          v-if="currentView === 'inProgress'"
+          v-model:value="filterStatus"
+          :options="statusFilterOptions"
+          style="min-width: 140px;"
+        />
         
-        <!-- 右侧智能订阅卡片 -->
-        <n-gi :span="2">
-          <n-card :bordered="false" class="dashboard-card">
-            <template #header>
-              <span class="card-title">智能订阅</span>
-              <n-spin v-if="loading.subscription || loading.rankings" size="small" style="float: right" />
-            </template>
-            <div class="subscription-center-card">
+        <n-select
+          v-model:value="filterMissing"
+          :options="missingFilterOptions"
+          style="min-width: 140px;"
+        />
+        
+        <n-select
+          v-if="currentView === 'completed'"
+          v-model:value="filterGaps"
+          :options="gapsFilterOptions"
+          style="min-width: 140px;"
+        />
+        
+        <n-select
+          v-model:value="sortKey"
+          :options="sortKeyOptions"
+          style="min-width: 160px;"
+        />
+        
+        <n-button-group>
+          <n-button @click="sortOrder = 'asc'" :type="sortOrder === 'asc' ? 'primary' : 'default'" ghost>
+            <template #icon><n-icon :component="ArrowUpIcon" /></template>
+            升序
+          </n-button>
+          <n-button @click="sortOrder = 'desc'" :type="sortOrder === 'desc' ? 'primary' : 'default'" ghost>
+            <template #icon><n-icon :component="ArrowDownIcon" /></template>
+            降序
+          </n-button>
+        </n-button-group>
+      </n-space>
+
+      <div v-if="isLoading" class="center-container"><n-spin size="large" /></div>
+      <div v-else-if="error" class="center-container"><n-alert title="加载错误" type="error" style="max-width: 500px;">{{ error }}</n-alert></div>
+      <div v-else-if="filteredWatchlist.length > 0">
+        
+        <!-- Grid 容器 -->
+        <div class="responsive-grid">
+          <div 
+            v-for="(item, i) in renderedWatchlist" 
+            :key="item.tmdb_id" 
+            class="grid-item"
+          >
+            <n-card class="dashboard-card series-card" :bordered="false">
+              <n-checkbox
+                :checked="selectedItems.includes(item.tmdb_id)"
+                @update:checked="(checked, event) => toggleSelection(item.tmdb_id, event, i)"
+                class="card-checkbox"
+              />
               
-              <div class="section-container">
-                <div class="section-title">媒体追踪</div>
-                <n-grid :cols="2" :x-gap="12">
-                  <n-gi class="stat-block">
-                    <div class="stat-block-title">追剧订阅</div>
-                    <div class="stat-item-group" style="gap: 16px; justify-content: space-around;">
-                      <div class="stat-item">
-                        <div class="stat-item-label">追剧中</div>
-                        <div class="stat-item-value" style="color: var(--n-primary-color);">
-                          {{ stats.subscriptions_card.watchlist.watching }}
-                        </div>
-                      </div>
-                      <div class="stat-item">
-                        <div class="stat-item-label">已暂停</div>
-                        <div class="stat-item-value" style="color: var(--n-warning-color);">
-                          {{ stats.subscriptions_card.watchlist.paused }}
-                        </div>
-                      </div>
-                      <div class="stat-item">
-                        <div class="stat-item-label">已完结</div>
-                        <div class="stat-item-value" style="color: var(--n-success-color);">
-                          {{ stats.subscriptions_card.watchlist.completed }}
-                        </div>
-                      </div>
-                    </div>
-                  </n-gi>
-                  <n-gi class="stat-block">
-                    <div class="stat-block-title">演员订阅</div>
-                    <div class="stat-item-group">
-                      <div class="stat-item"><div class="stat-item-label">已订阅</div><div class="stat-item-value">{{ stats.subscriptions_card.actors.subscriptions }}</div></div>
-                      <div class="stat-item"><div class="stat-item-label">作品入库</div><div class="stat-item-value">{{ stats.subscriptions_card.actors.tracked_in_library }}</div></div>
-                    </div>
-                  </n-gi>
-                </n-grid>
-              </div>
-              <div class="section-container">
-               <div class="section-title">自动化订阅</div>
-                <n-grid :cols="3" :x-gap="12">
-                  <n-gi class="stat-block">
-                    <div class="stat-block-title">洗版任务</div>
-                    <div class="stat-item"><div class="stat-item-label">待洗版</div><div class="stat-item-value">{{ stats.subscriptions_card.resubscribe.pending }}</div></div>
-                  </n-gi>
-                  <n-gi class="stat-block">
-                    <div class="stat-block-title">原生合集</div>
-                    <div class="stat-item-group">
-                      <div class="stat-item"><div class="stat-item-label">总数</div><div class="stat-item-value">{{ stats.subscriptions_card.native_collections.total }}</div></div>
-                      <div class="stat-item"><div class="stat-item-label">待补全</div><div class="stat-item-value">{{ stats.subscriptions_card.native_collections.count }}</div></div>
-                      <div class="stat-item"><div class="stat-item-label">共缺失</div><div class="stat-item-value">{{ stats.subscriptions_card.native_collections.missing_items }}</div></div>
-                    </div>
-                  </n-gi>
-                  <n-gi class="stat-block">
-                    <div class="stat-block-title">自建合集</div>
-                    <div class="stat-item-group">
-                      <div class="stat-item"><div class="stat-item-label">总数</div><div class="stat-item-value">{{ stats.subscriptions_card.custom_collections.total }}</div></div>
-                      <div class="stat-item"><div class="stat-item-label">待补全</div><div class="stat-item-value">{{ stats.subscriptions_card.custom_collections.count }}</div></div>
-                      <div class="stat-item"><div class="stat-item-label">共缺失</div><div class="stat-item-value">{{ stats.subscriptions_card.custom_collections.missing_items }}</div></div>
-                    </div>
-                  </n-gi>
-                </n-grid>
-              </div>
-              <n-divider />
-              <!-- MP 配额 -->
-              <div class="inner-section-card quota-section">
-                <n-grid :cols="3" :x-gap="12" class="quota-grid">
-                  <n-gi class="quota-label-container">
-                    <n-icon size="18" color="#18a058" style="margin-right: 6px"><CheckIcon /></n-icon>
-                    <span>MP 订阅配额</span>
-                  </n-gi>
-                  <n-gi class="stat-block"><div class="stat-item"><div class="stat-item-label">今日已用</div><div class="stat-item-value">{{ stats.subscriptions_card.quota.mp.consumed }}</div></div></n-gi>
-                  <n-gi class="stat-block"><div class="stat-item"><div class="stat-item-label">今日剩余</div><div class="stat-item-value">{{ stats.subscriptions_card.quota.mp.available }}</div></div></n-gi>
-                </n-grid>
-              </div>
+              <!-- ★★★ 核心结构：card-inner-layout 包裹层 ★★★ -->
+              <div class="card-inner-layout">
                 
-              <n-divider />
-  
-              <!-- 发布组统计区 -->
-              <div class="section-container ranking-section">
-                <n-grid :cols="2" :x-gap="24">
-                  <!-- 左列：今日排行 -->
-                  <n-gi>
-                    <div class="ranking-panel">
-                    <div class="section-title">今日发布组 (Top {{ stats.release_group_ranking.length }})</div>
-                    <n-space vertical :size="12" style="width: 100%;">
-                      <div v-if="stats.release_group_ranking.length === 0">
-                        <n-empty description="今日暂无入库" />
-                      </div>
-                      <div v-else v-for="(group, index) in stats.release_group_ranking" :key="group.release_group" class="ranking-item">
-                        <span class="ranking-index">{{ index + 1 }}</span>
-                        <img 
-                          :src="getIconPath(group.release_group)" 
-                          class="site-icon"
-                          @error="handleIconError"
-                        />
-                        <span class="ranking-name pc-ranking-name">{{ group.release_group }}</span>
-                        <span class="ranking-count">{{ group.count }} 部</span>
-                        <n-progress
-                          type="line"
-                          :percentage="(group.count / (stats.release_group_ranking[0]?.count || 1)) * 100"
-                          :show-indicator="false"
-                          :height="8"
-                          style="flex-grow: 1; margin: 0 12px;"
-                          :color="themeVars.primaryColor"
-                        />
-                      </div>
-                    </n-space>
+                <!-- 左侧海报 -->
+                <div class="card-poster-container">
+                  <n-image lazy :src="getPosterUrl(item.emby_item_ids_json)" class="card-poster" object-fit="cover">
+                    <template #placeholder><div class="poster-placeholder"><n-icon :component="TvIcon" size="32" /></div></template>
+                  </n-image>
+                  
+                  <!-- 海报上的集数浮层 -->
+                  <div class="poster-overlay">
+                    <div class="overlay-content" @click.stop>
+                      <n-popover 
+                        trigger="click" 
+                        placement="top" 
+                        style="padding: 10px;"
+                        v-model:show="item.show_edit_popover"
+                        @update:show="(show) => { if(show) tempTotalEpisodes = item.total_count || item.collected_count }"
+                      >
+                        <template #trigger>
+                          <span class="episode-count clickable-count" title="点击修正总集数">
+                            {{ item.collected_count || 0 }} / {{ item.total_count || 0 }}
+                          </span>
+                        </template>
+                        
+                        <!-- 修正总集数 -->
+                        <div style="display: flex; flex-direction: column; gap: 8px; width: 180px;">
+                          <n-text strong depth="1">修正总集数</n-text>
+                          <n-input-number 
+                            v-model:value="tempTotalEpisodes" 
+                            size="small" 
+                            :min="item.collected_count || 0"
+                            placeholder="输入实际集数"
+                          />
+                          <n-space justify="end" size="small">
+                            <!-- 取消按钮 (可选，点击关闭) -->
+                            <n-button size="tiny" @click="item.show_edit_popover = false">取消</n-button>
+                            
+                            <n-button size="tiny" @click="tempTotalEpisodes = item.collected_count">
+                              填入当前
+                            </n-button>
+                            <n-button type="primary" size="tiny" @click="saveTotalEpisodes(item)">
+                              保存
+                            </n-button>
+                          </n-space>
+                          <n-text depth="3" style="font-size: 12px;">
+                            * 保存后将锁定该数字。
+                          </n-text>
+                        </div>
+                      </n-popover>
                     </div>
-                  </n-gi>
-  
-                  <!-- 右列：历史排行 -->
-                  <n-gi>
-                    <div class="ranking-panel">
-                    <div class="section-title">历史发布组 (Top {{ stats.historical_release_group_ranking.length }})</div>
-                    <n-space vertical :size="12" style="width: 100%;">
-                      <div v-if="stats.historical_release_group_ranking.length === 0">
-                        <n-empty description="暂无历史数据" />
-                      </div>
-                      <div v-else v-for="(group, index) in stats.historical_release_group_ranking" :key="group.release_group" class="ranking-item">
-                        <span class="ranking-index">{{ index + 1 }}</span>
-                        <img 
-                          :src="getIconPath(group.release_group)" 
-                          class="site-icon"
-                          @error="handleIconError"
-                        />
-                        <span class="ranking-name pc-ranking-name">{{ group.release_group }}</span>
-                        <span class="ranking-count">{{ group.count }} 部</span>
-                        <n-progress
-                          type="line"
-                          :percentage="(group.count / (stats.historical_release_group_ranking[0]?.count || 1)) * 100"
-                          :show-indicator="false"
-                          :height="8"
-                          style="flex-grow: 1; margin: 0 12px;"
-                          :color="themeVars.primaryColor"
-                        />
-                      </div>
+                  </div>
+                </div>
+
+                <!-- 右侧内容 -->
+                <div class="card-content-container">
+                  <div class="card-header">
+                    <n-ellipsis class="card-title" :tooltip="{ style: { maxWidth: '300px' } }">{{ item.item_name }}</n-ellipsis>
+                    <n-popconfirm @positive-click="() => removeFromWatchlist(item.parent_tmdb_id, item.item_name)">
+                      <template #trigger><n-button text type="error" circle title="移除" size="tiny"><template #icon><n-icon :component="TrashIcon" /></template></n-button></template>
+                      确定要从追剧列表中移除《{{ item.item_name }}》吗？
+                    </n-popconfirm>
+                  </div>
+                  <div class="card-status-area">
+                    <n-space vertical size="small">
+                      <!-- 1. 顶部状态按钮 (保持不变) -->
+                      <n-space align="center" :wrap="false">
+                        <!-- 已完结视图 (聚合卡片) -->
+                        <template v-if="currentView === 'completed'">
+                          <n-tag round size="small" :bordered="false" :type="getSeriesStatusUI(item).type">
+                            <template #icon><n-icon :component="getSeriesStatusUI(item).icon" /></template>
+                            {{ getSeriesStatusUI(item).text }}
+                          </n-tag>
+                        </template>
+                        <!-- 追剧中视图 (分季卡片) -->
+                        <template v-else>
+                          <n-button round size="tiny" :type="statusInfo(item.status).type" @click="() => updateStatus(item.tmdb_id, statusInfo(item.status).next)" :title="`点击切换到 '${statusInfo(item.status).nextText}'`">
+                            <template #icon><n-icon :component="statusInfo(item.status).icon" /></template>
+                            {{ statusInfo(item.status).text }}
+                          </n-button>
+                        </template>
+                      </n-space>
+
+                      <!-- ★★★ 2. 聚合信息展示区 (仅聚合卡片显示) ★★★ -->
+                      <template v-if="item.is_aggregated">
+                        <!-- A. 包含 (已入库) -->
+                        <div v-if="item.seasons_contains && item.seasons_contains.length > 0" class="info-line">
+                          <n-icon :component="CollectionsIcon" class="icon-fix" />
+                          <n-text :depth="3">
+                            包含: {{ item.seasons_contains.length }} 个季度 ({{ formatSeasonRange(item.seasons_contains) }})
+                          </n-text>
+                        </div>
+
+                        <!-- B. 连载 (在库且活跃) - 绿色高亮 -->
+                        <div v-if="item.seasons_airing && item.seasons_airing.length > 0" class="info-line">
+                          <n-icon :component="WatchingIcon" class="icon-fix" style="color: var(--n-success-color)" />
+                          <n-text :depth="3" style="color: var(--n-success-color)">
+                            连载: {{ item.seasons_airing.length }} 个季度 ({{ formatSeasonRange(item.seasons_airing) }})
+                          </n-text>
+                        </div>
+
+                        <!-- C. 缺失 (未入库) - 红色高亮 -->
+                        <div v-if="item.seasons_missing && item.seasons_missing.length > 0" class="info-line">
+                          <n-icon :component="DownloadIcon" class="icon-fix" style="color: var(--n-error-color)" />
+                          <n-text :depth="3" style="color: var(--n-error-color)">
+                            缺失: {{ item.seasons_missing.length }} 个季度 ({{ formatSeasonRange(item.seasons_missing) }})
+                          </n-text>
+                        </div>
+                      </template>
+
+                      <!-- ★★★ 3. 单季详细信息 (仅非聚合卡片显示) ★★★ -->
+                      <template v-else>
+                        <!-- 待播集数 -->
+                        <div v-if="nextEpisode(item)?.name" class="info-line">
+                          <n-icon :component="TvIcon" class="icon-fix" />
+                          <n-text :depth="3" style="flex: 1; min-width: 0;">
+                            <n-ellipsis>待播集: {{ nextEpisode(item).name }}</n-ellipsis>
+                          </n-text>
+                        </div>
+
+                        <!-- 播出时间 -->
+                        <div v-if="nextEpisode(item)?.name" class="info-line">
+                          <n-icon :component="CalendarIcon" class="icon-fix" />
+                          <n-text :depth="3">
+                            播出时间: {{ nextEpisode(item).air_date ? formatAirDate(nextEpisode(item).air_date) : '待定' }}
+                          </n-text>
+                        </div>
+
+                        <!-- 上次检查 -->
+                        <div class="info-line">
+                          <n-icon :component="TimeIcon" class="icon-fix" />
+                          <n-text :depth="3">上次检查: {{ formatTimestamp(item.last_checked_at) }}</n-text>
+                        </div>
+                      </template>
                     </n-space>
-                    </div>
-                  </n-gi>
-                </n-grid>
+                  </div>
+                  
+                  <!-- 进度条作为分隔线 -->
+                  <div class="progress-separator">
+                    <n-progress 
+                      type="line" 
+                      :percentage="calculateProgress(item)" 
+                      :status="getProgressStatus(item)"
+                      :color="getProgressColor(item)"
+                      :height="3" 
+                      :show-indicator="false"
+                      :border-radius="0"
+                      :processing="calculateProgress(item) < 100"
+                    />
+                  </div>
+
+                  <!-- 底部按钮 -->
+                  <div class="card-actions">
+                    <!-- 只有 hasMissing 为真时才显示，且颜色改为 warning -->
+                    <n-tooltip v-if="hasMissing(item)">
+                      <template #trigger>
+                        <n-button
+                          type="warning"
+                          size="small"
+                          circle
+                          @click="() => openMissingInfoModal(item)"
+                        >
+                          <template #icon><n-icon :component="EyeIcon" /></template>
+                        </n-button>
+                      </template>
+                      <!-- 悬停时显示具体缺什么，例如：缺 1 季 | 有分集缺失 -->
+                      {{ getMissingCountText(item) }} (点击查看详情)
+                    </n-tooltip>
+                    <n-tooltip>
+                      <template #trigger>
+                        <n-button
+                          circle
+                          :loading="refreshingItems[item.parent_tmdb_id]" 
+                          @click="() => triggerSingleRefresh(item.parent_tmdb_id, item.item_name)"
+                        >
+                          <template #icon><n-icon :component="SyncOutline" /></template>
+                        </n-button>
+                      </template>
+                      立即刷新此剧集
+                    </n-tooltip>
+                    <n-tooltip>
+                      <template #trigger><n-button text @click="openInEmby(item.emby_item_ids_json)"><template #icon><n-icon :component="EmbyIcon" size="18" /></template></n-button></template>
+                      在 Emby 中打开
+                    </n-tooltip>
+                    <n-tooltip>
+                      <template #trigger><n-button text tag="a" :href="`https://www.themoviedb.org/tv/${item.parent_tmdb_id}`" target="_blank"><template #icon><n-icon :component="TMDbIcon" size="18" /></template></n-button></template>
+                      在 TMDb 中打开
+                    </n-tooltip>
+                  </div>
+                </div>
+              </div>
+              <!-- 布局结束 -->
+
+            </n-card>
+          </div>
+        </div>
+        <!-- Grid 结束 -->
+
+        <div ref="loaderRef" class="loader-trigger">
+          <n-spin v-if="hasMore" size="small" />
+        </div>
+      </div>
+      <div v-else class="center-container"><n-empty :description="emptyStateDescription" size="huge" /></div>
+    </div>
+    <n-modal v-model:show="showModal" preset="card" style="width: 90%; max-width: 900px;" :title="selectedSeries ? `缺失详情 - ${selectedSeries.item_name}` : ''" :bordered="false" size="huge">
+      <div v-if="selectedSeries && missingData">
+        <n-tabs type="line" animated v-model:value="activeTab">
+          <n-tab-pane name="seasons" :tab="`缺季 (${missingData.missing_seasons.length})`" :disabled="missingData.missing_seasons.length === 0">
+            <n-list bordered>
+              <n-list-item v-for="season in missingData.missing_seasons" :key="season.season_number">
+                <template #prefix><n-tag type="warning">S{{ season.season_number }}</n-tag></template>
+                <n-ellipsis>{{ season.name }} ({{ season.episode_count }}集, {{ formatAirDate(season.air_date) }})</n-ellipsis>
+              </n-list-item>
+            </n-list>
+          </n-tab-pane>
+          <n-tab-pane name="gaps" :tab="`缺集的季 (${missingData.seasons_with_gaps.length})`" :disabled="missingData.seasons_with_gaps.length === 0">
+            <n-list bordered>
+              <n-list-item v-for="gap in missingData.seasons_with_gaps" :key="gap.season">
+                <n-space vertical>
+                  <div><n-tag type="error">第 {{ gap.season }} 季</n-tag> 存在分集缺失</div>
+                  <n-text :depth="3">具体缺失的集号: {{ gap.missing.join(', ') }}</n-text>
+                </n-space>
+              </n-list-item>
+            </n-list>
+          </n-tab-pane>
+        </n-tabs>
+      </div>
+    </n-modal>
+    <!-- 追剧策略配置模态框 -->
+    <n-modal 
+      v-model:show="showConfigModal" 
+      preset="card" 
+      title="智能追剧策略" 
+      style="width: 950px; max-width: 95vw;" 
+      :bordered="false"
+      size="huge"
+    >
+      <template #header-extra>
+        <n-icon size="20" :component="SettingsIcon" />
+      </template>
+
+      <!-- ★★★ 修改：引入 grid 布局容器 ★★★ -->
+      <div class="settings-layout">
+        
+        <!-- === 左侧列：状态 + 跟踪 === -->
+        <div class="settings-col">
+          
+          <!-- 第一组：状态自动化 -->
+          <div class="settings-group-title">状态自动化</div>
+          <div class="settings-card">
+            
+            <!-- 1. 自动待定 -->
+            <div class="setting-item">
+              <div class="setting-icon"><n-icon :component="TimerIcon" /></div>
+              <div class="setting-content">
+                <div class="setting-header">
+                  <div class="setting-label">新剧保护 (自动待定)</div>
+                  <n-switch v-model:value="watchlistConfig.auto_pending.enabled" size="small">
+                    <template #checked>开启</template>
+                    <template #unchecked>关闭</template>
+                  </n-switch>
+                </div>
+                <div class="setting-desc">
+                  对于刚开播或集数很少的新剧，将其状态设为“待定”，防止因集数不足被误判为完结。
+                </div>
+                
+                <n-collapse-transition :show="watchlistConfig.auto_pending.enabled">
+                  <div class="setting-sub-panel">
+                    <n-grid :x-gap="12" :y-gap="12" :cols="3">
+                      <n-grid-item>
+                        <div class="sub-label">保护期 (天)</div>
+                        <n-input-number v-model:value="watchlistConfig.auto_pending.days" size="small" placeholder="天数">
+                          <template #suffix>天</template>
+                        </n-input-number>
+                      </n-grid-item>
+                      <n-grid-item>
+                        <div class="sub-label">保护集数</div>
+                        <n-input-number v-model:value="watchlistConfig.auto_pending.episodes" size="small" placeholder="集数">
+                          <template #suffix>集</template>
+                        </n-input-number>
+                      </n-grid-item>
+                      <n-grid-item>
+                        <div class="sub-label">
+                          待定状态虚标集数 
+                          <n-tooltip trigger="hover"><template #trigger><n-icon size="14" :component="PendingIcon" /></template>防止 MP 提前完成订阅</n-tooltip>
+                        </div>
+                        <n-input-number v-model:value="watchlistConfig.auto_pending.default_total_episodes" size="small">
+                          <template #suffix>集</template>
+                        </n-input-number>
+                      </n-grid-item>
+                    </n-grid>
+                  </div>
+                </n-collapse-transition>
               </div>
             </div>
-          </n-card>
-        </n-gi>
-  
-      </n-grid>
-    </div>
-  </n-layout>
 
-  <!-- ================================================================================== -->
-  <!-- 视图 B: Mobile 端 (手机) -->
-  <!-- ================================================================================== -->
-  <n-layout v-else content-style="padding: 12px; background-color: transparent;">
-    <div class="mobile-container">
-      <!-- 1. 核心数据概览 (改为3列) -->
-      <n-grid :cols="2" :x-gap="8" :y-gap="8">
-        <n-gi>
-          <n-card size="small" :bordered="false" class="mobile-stat-card">
-            <n-statistic label="已缓存媒体">
-              <span class="mobile-stat-value">{{ stats.media_library.cached_total }}</span>
-            </n-statistic>
-          </n-card>
-        </n-gi>
-        <n-gi>
-          <n-card size="small" :bordered="false" class="mobile-stat-card">
-            <n-statistic label="已备份信息">
-              <div style="display: flex; align-items: center; gap: 4px;">
-                <span class="mobile-stat-value">{{ stats.media_library.mediainfo_backed_up_total }}</span>
-                <n-tag 
-                  v-if="stats.media_library.mediainfo_hits_total > 0" 
-                  type="success" 
-                  size="small" 
-                  round 
-                  :bordered="false" 
-                  style="font-size: 10px; height: 16px; padding: 0 4px;"
-                >
-                  命中 {{ stats.media_library.mediainfo_hits_total }}
-                </n-tag>
+            <n-divider style="margin: 0" />
+
+            <!-- 2. 自动暂停 -->
+            <div class="setting-item">
+              <div class="setting-icon"><n-icon :component="PausedIcon" /></div>
+              <div class="setting-content">
+                <div class="setting-header">
+                  <div class="setting-label">
+                    自动暂停
+                    <!-- 加个小标签提示当前状态，直观一点 -->
+                    <n-tag 
+                      v-if="watchlistConfig.auto_pause === 0" 
+                      :bordered="false" 
+                      type="error" 
+                      size="small" 
+                      style="margin-left: 8px; transform: scale(0.85);"
+                    >
+                      已关闭
+                    </n-tag>
+                    <n-tag 
+                      v-else 
+                      :bordered="false" 
+                      type="success" 
+                      size="small" 
+                      style="margin-left: 8px; transform: scale(0.85);"
+                    >
+                      已开启
+                    </n-tag>
+                  </div>
+                  
+                  <!-- 直接放输入框，去掉 Switch -->
+                  <n-input-number 
+                    v-model:value="watchlistConfig.auto_pause" 
+                    size="small" 
+                    style="width: 150px" 
+                    placeholder="0=关闭"
+                    :min="0"
+                  >
+                    <template #suffix>天</template>
+                  </n-input-number>
+                </div>
+                
+                <div class="setting-desc">
+                  当下一集播出时间在指定天数以后时，自动将状态设为“暂停”。<br/>
+                  <span style="color: var(--n-text-color-3); font-size: 12px;">
+                    * 设置为 0 即关闭此功能；设置为 3 表示若下一集在 3 天后才播，则暂停MP订阅。
+                  </span>
+                </div>
               </div>
-            </n-statistic>
-          </n-card>
-        </n-gi>
-      </n-grid>
+            </div>
+          <n-divider style="margin: 0" />
 
-      <!-- 2. 媒体库分布 (图表 + 统计) -->
-      <n-card size="small" :bordered="false" title="媒体库分布" style="margin-top: 12px;">
-        <v-chart class="chart" :option="resolutionChartOptions" autoresize style="height: 200px;" />
-        <n-grid :cols="3" :x-gap="12" :y-gap="12" style="text-align: center; margin-top: 10px;">
-          <n-gi>
-            <n-statistic label="电影">
-              <template #prefix>
-                <n-icon-wrapper :size="16" :border-radius="4" color="rgba(32, 128, 240, 0.15)">
-                  <n-icon :size="12" :component="FilmOutline" color="#2080f0" />
-                </n-icon-wrapper>
-              </template>
-              {{ stats.media_library.movies_in_library }}
-            </n-statistic>
-          </n-gi>
-          <n-gi>
-            <n-statistic label="剧集">
-              <template #prefix>
-                <n-icon-wrapper :size="16" :border-radius="4" color="rgba(24, 160, 88, 0.15)">
-                  <n-icon :size="12" :component="TvOutline" color="#18a058" />
-                </n-icon-wrapper>
-              </template>
-              {{ stats.media_library.series_in_library }}
-            </n-statistic>
-          </n-gi>
-          <n-gi>
-            <n-statistic label="总集数">
-              <template #prefix>
-                <n-icon-wrapper :size="16" :border-radius="4" color="rgba(240, 160, 32, 0.15)">
-                  <n-icon :size="12" :component="LayersOutline" color="#f0a020" />
-                </n-icon-wrapper>
-              </template>
-              {{ stats.media_library.episodes_in_library }}
-            </n-statistic>
-          </n-gi>
-        </n-grid>
-      </n-card>
-
-      <!-- 3. 追剧状态 -->
-      <n-card size="small" :bordered="false" title="追剧状态" style="margin-top: 12px;">
-        <div style="display: flex; justify-content: space-between; text-align: center;">
-          <div>
-            <div class="mobile-label">追剧中</div>
-            <div class="mobile-value" style="color: var(--n-primary-color);">{{ stats.subscriptions_card.watchlist.watching }}</div>
-          </div>
-          <div>
-            <div class="mobile-label">已暂停</div>
-            <div class="mobile-value" style="color: var(--n-warning-color);">{{ stats.subscriptions_card.watchlist.paused }}</div>
-          </div>
-          <div>
-            <div class="mobile-label">已完结</div>
-            <div class="mobile-value" style="color: var(--n-success-color);">{{ stats.subscriptions_card.watchlist.completed }}</div>
+          <!-- 3.TG频道追更 -->
+          <div class="setting-item">
+            <div class="setting-icon"><n-icon :component="PaperPlaneIcon" /></div>
+            <div class="setting-content">
+              <div class="setting-header">
+                <div class="setting-label">TG 频道追更</div>
+                <n-switch v-model:value="watchlistConfig.tg_channel_tracking" size="small">
+                  <template #checked>开启</template>
+                  <template #unchecked>关闭</template>
+                </n-switch>
+              </div>
+              <div class="setting-desc">
+                开启后，建议覆盖模式设为跳过，避免转存重复整理。
+              </div>
+            </div>
+          </div>  
+          <n-divider style="margin: 0" />
+          <!-- 4. 豆瓣辅助修正 -->
+            <div class="setting-item">
+              <div class="setting-icon"><n-icon :component="DoubanIcon" /></div>
+              <div class="setting-content">
+                <div class="setting-header">
+                  <div class="setting-label">豆瓣辅助修正集数</div>
+                  <n-switch v-model:value="watchlistConfig.douban_count_correction" size="small">
+                    <template #checked>开启</template>
+                    <template #unchecked>关闭</template>
+                  </n-switch>
+                </div>
+                <div class="setting-desc">
+                  当 TMDb 集数数据滞后或错误时，尝试从豆瓣获取准确的总集数并锁定。
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-      </n-card>
 
-      <!-- 4. 自动化任务 -->
-      <n-card size="small" :bordered="false" title="自动化任务" style="margin-top: 12px;">
-        <n-space vertical>
-          <div class="mobile-row">
-            <span>洗版任务</span>
-            <n-tag size="small" type="info">{{ stats.subscriptions_card.resubscribe.pending }} 待处理</n-tag>
+        <!-- === 右侧列：订阅与洗版 === -->
+        <div class="settings-col">
+          
+          <!-- 第二组：订阅与洗版 -->
+          <div class="settings-group-title">订阅与洗版</div>
+          <div class="settings-card">
+            
+            <!-- 4. 完结自动洗版 -->
+            <div class="setting-item">
+              <div class="setting-icon"><n-icon :component="RefreshIcon" /></div>
+              <div class="setting-content">
+                <div class="setting-header">
+                  <div class="setting-label">完结自动洗版</div>
+                  <n-switch v-model:value="watchlistConfig.auto_resub_ended" size="small">
+                    <template #checked>开启</template>
+                    <template #unchecked>关闭</template>
+                  </n-switch>
+                </div>
+                <div class="setting-desc">
+                  剧集完结后，一致性检查未通过将触发洗版。
+                </div>
+                <!-- 子选项展开区域 -->
+                <n-collapse-transition :show="watchlistConfig.auto_resub_ended">
+                  <div class="setting-sub-panel" style="margin-top: 8px; padding: 4px 12px; background-color: rgba(0,0,0,0.03);">
+                    <!-- 洗版超时天数 -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--n-border-color);">
+                      <span style="font-size: 13px; font-weight: 500;">洗版超时取消 (天)</span>
+                      <n-input-number 
+                        v-model:value="watchlistConfig.auto_resub_ended_timeout_days" 
+                        size="small" 
+                        style="width: 120px" 
+                        :min="1"
+                      >
+                        <template #suffix>天</template>
+                      </n-input-number>
+                    </div>
+                    <!-- 选项 1: 删除 Emby 旧文件 -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--n-border-color);">
+                      <span style="font-size: 13px; font-weight: 500;">删除 Emby 旧文件</span>
+                      <n-switch v-model:value="watchlistConfig.auto_delete_old_files" size="small">
+                        <template #checked>开启</template>
+                        <template #unchecked>关闭</template>
+                      </n-switch>
+                    </div>
+
+                    <!-- 选项 2: 删除 MP 整理记录 -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--n-border-color);">
+                      <span style="font-size: 13px; font-weight: 500;">删除 MP 整理记录</span>
+                      <n-switch v-model:value="watchlistConfig.auto_delete_mp_history" size="small">
+                        <template #checked>开启</template>
+                        <template #unchecked>关闭</template>
+                      </n-switch>
+                    </div>
+
+                    <!-- 选项 3: 删除下载器任务 -->
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--n-border-color);">
+                        <span style="font-size: 13px; font-weight: 500;">删除下载器任务及源文件（含辅种）</span>
+                      <n-switch 
+                        v-model:value="watchlistConfig.auto_delete_download_tasks" 
+                        size="small"
+                      >
+                        <template #checked>开启</template>
+                        <template #unchecked>关闭</template>
+                      </n-switch>
+                    </div>
+
+                  </div>
+                </n-collapse-transition>
+              </div>
+            </div>
+
+            <n-divider style="margin: 0" />
+
+            <!-- 5 MoviePilot 自动补订 -->
+            <div class="setting-item">
+              <div class="setting-icon"><n-icon :component="MPSyncIcon" /></div>
+              <div class="setting-content">
+                <div class="setting-header">
+                  <div class="setting-label">MoviePilot 自动补订</div>
+                  <n-switch v-model:value="watchlistConfig.sync_mp_subscription" size="small">
+                    <template #checked>开启</template>
+                    <template #unchecked>关闭</template>
+                  </n-switch>
+                </div>
+                <div class="setting-desc">
+                  当发现 MoviePilot 中缺失在追剧订阅时自动补订。
+                </div>
+              </div>
+            </div>
+
+            <n-divider style="margin: 0" />
+            
           </div>
-          <div class="mobile-row">
-            <span>原生合集</span>
-            <span>{{ stats.subscriptions_card.native_collections.count }} 待补 / {{ stats.subscriptions_card.native_collections.total }} 总</span>
+          <!-- 第三组：跟踪与维护 -->
+          <div class="settings-group-title" style="margin-top: 24px;">跟踪与维护</div>
+          <div class="settings-card">
+            
+            <!-- 6. 全量刷新回溯期 -->
+            <div class="setting-item">
+              <div class="setting-icon"><n-icon :component="TimeIcon" /></div>
+              <div class="setting-content">
+                <div class="setting-header">
+                  <div class="setting-label">全量刷新回溯期</div>
+                  <n-input-number 
+                    v-model:value="watchlistConfig.revival_check_days" 
+                    size="small" 
+                    style="width: 160px" 
+                    placeholder="天数"
+                    :min="1"
+                  >
+                    <template #suffix>天</template>
+                  </n-input-number>
+                </div>
+                <div class="setting-desc">
+                  对于已完结超过此天数的剧集，仅进行轻量级检查（只看有没有新季），不再全量刷新元数据，以提高效率。
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="mobile-row">
-            <span>自建合集</span>
-            <span>{{ stats.subscriptions_card.custom_collections.count }} 待补 / {{ stats.subscriptions_card.custom_collections.total }} 总</span>
-          </div>
-          <n-divider style="margin: 8px 0" />
-          <div class="mobile-row">
-            <span>MP 配额</span>
-            <span>{{ stats.subscriptions_card.quota.mp.consumed }} 用 / {{ stats.subscriptions_card.quota.mp.available }} 余</span>
-          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="showConfigModal = false">取消</n-button>
+          <n-button type="primary" :loading="configSaving" @click="saveConfig">保存策略</n-button>
         </n-space>
-      </n-card>
-
-      <!-- 5. 今日发布组 -->
-      <n-card size="small" :bordered="false" title="今日发布组 Top 5" style="margin-top: 12px;">
-        <div v-if="stats.release_group_ranking.length === 0">
-          <n-empty description="今日暂无" size="small" />
-        </div>
-        <div v-else v-for="(group, index) in stats.release_group_ranking.slice(0, 5)" :key="group.release_group" class="ranking-item" style="margin-bottom: 8px;">
-          <span class="ranking-index">{{ index + 1 }}</span>
-          <img :src="getIconPath(group.release_group)" class="site-icon" @error="handleIconError" />
-          <span class="ranking-name mobile-ranking-name">{{ group.release_group }}</span>
-          <span class="ranking-count">{{ group.count }}</span>
-        </div>
-      </n-card>
-
-    </div>
+      </template>
+    </n-modal>
   </n-layout>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed, reactive } from 'vue';
+import { ref, shallowRef, triggerRef, onMounted, onBeforeUnmount, h, computed, watch } from 'vue';
 import axios from 'axios';
-import { 
-  NPageHeader, NLayout, NGrid, NGi, NCard, NStatistic, NSpin, NIcon, NSpace, NDivider, NIconWrapper,
-  NProgress, NEmpty, useThemeVars, NTag
-} from 'naive-ui';
-import { FilmOutline, TvOutline, LayersOutline, CheckmarkCircleOutline as CheckIcon } from '@vicons/ionicons5';
-import { use } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
-import { PieChart } from 'echarts/charts';
-import { TitleComponent, TooltipComponent, LegendComponent } from 'echarts/components';
-import VChart from 'vue-echarts';
+import { NLayout, NPageHeader, NDivider, NEmpty, NTag, NButton, NSpace, NIcon, useMessage, useDialog, NPopconfirm, NTooltip, NCard, NImage, NEllipsis, NSpin, NAlert, NRadioGroup, NRadioButton, NModal, NTabs, NTabPane, NList, NListItem, NCheckbox, NDropdown, NInput, NSelect, NButtonGroup, NProgress, useThemeVars, NPopover, NInputNumber, NSwitch, NCollapseTransition, NText } from 'naive-ui';
+import { SyncOutline, TvOutline as TvIcon, TrashOutline as TrashIcon, EyeOutline as EyeIcon, CalendarOutline as CalendarIcon, TimeOutline as TimeIcon, PlayCircleOutline as WatchingIcon, PauseCircleOutline as PausedIcon, CheckmarkCircleOutline as CompletedIcon, ScanCircleOutline as ScanIcon, CaretDownOutline as CaretDownIcon, FlashOffOutline as ForceEndIcon, ArrowUpOutline as ArrowUpIcon, ArrowDownOutline as ArrowDownIcon, DownloadOutline as DownloadIcon, AlbumsOutline as CollectionsIcon, SettingsOutline as SettingsIcon, HourglassOutline as PendingIcon, TimerOutline as TimerIcon, RefreshCircleOutline as RefreshIcon, GitNetworkOutline as GapIcon, RepeatOutline as MPSyncIcon, CloudDownloadOutline as BackfillIcon, EarthOutline as DoubanIcon, PaperPlaneOutline as PaperPlaneIcon } from '@vicons/ionicons5';
+import { format, parseISO } from 'date-fns';
+import { useConfig } from '../composables/useConfig.js';
 
-use([ CanvasRenderer, PieChart, TitleComponent, TooltipComponent, LegendComponent ]);
+// ... (Script 逻辑保持不变) ...
+const EmbyIcon = () => h('svg', { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 48 48", width: "18", height: "18" }, [
+  h('path', { d: "M24,4.2c-11,0-19.8,8.9-19.8,19.8S13,43.8,24,43.8s19.8-8.9,19.8-19.8S35,4.2,24,4.2z M24,39.8c-8.7,0-15.8-7.1-15.8-15.8S15.3,8.2,24,8.2s15.8,7.1,15.8,15.8S32.7,39.8,24,39.8z", fill: "currentColor" }),
+  h('polygon', { points: "22.2,16.4 22.2,22.2 16.4,22.2 16.4,25.8 22.2,25.8 22.2,31.6 25.8,31.6 25.8,25.8 31.6,31.6 31.6,22.2 25.8,22.2 25.8,16.4 ", fill: "currentColor" })
+]);
+const TMDbIcon = () => h('svg', { xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 512 512", width: "18", height: "18" }, [
+  h('path', { d: "M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM133.2 176.6a22.4 22.4 0 1 1 0-44.8 22.4 22.4 0 1 1 0 44.8zm63.3-22.4a22.4 22.4 0 1 1 44.8 0 22.4 22.4 0 1 1 -44.8 0zm74.8 108.2c-27.5-3.3-50.2-26-53.5-53.5a8 8 0 0 1 16-.6c2.3 19.3 18.8 34 38.1 31.7a8 8 0 0 1 7.4 8c-2.3.3-4.5.4-6.8.4zm-74.8-108.2a22.4 22.4 0 1 1 44.8 0 22.4 22.4 0 1 1 -44.8 0zm149.7 22.4a22.4 22.4 0 1 1 0-44.8 22.4 22.4 0 1 1 0 44.8zM133.2 262.6a22.4 22.4 0 1 1 0-44.8 22.4 22.4 0 1 1 0 44.8zm63.3-22.4a22.4 22.4 0 1 1 44.8 0 22.4 22.4 0 1 1 -44.8 0zm74.8 108.2c-27.5-3.3-50.2-26-53.5-53.5a8 8 0 0 1 16-.6c2.3 19.3 18.8 34 38.1 31.7a8 8 0 0 1 7.4 8c-2.3.3-4.5.4-6.8.4zm-74.8-108.2a22.4 22.4 0 1 1 44.8 0 22.4 22.4 0 1 1 -44.8 0zm149.7 22.4a22.4 22.4 0 1 1 0-44.8 22.4 22.4 0 1 1 0 44.8z", fill: "#01b4e4" })
+]);
+
+const { configModel } = useConfig();
+const message = useMessage();
+const dialog = useDialog();
+const props = defineProps({ taskStatus: { type: Object, required: true } });
+
+const rawWatchlist = shallowRef([]);
+const currentView = ref('inProgress');
+const isLoading = ref(true);
+const isBatchUpdating = ref(false);
+const error = ref(null);
+const showModal = ref(false);
+const isAddingAll = ref(false);
+const selectedSeries = ref(null);
+const refreshingItems = ref({});
+const isTaskRunning = computed(() => props.taskStatus.is_running);
+const displayCount = ref(30);
+const INCREMENT = 30;
+const loaderRef = ref(null);
+let observer = null;
+const themeVars = useThemeVars();
+const selectedItems = ref([]);
+const lastSelectedIndex = ref(null);
+const isBackfilling = ref(false);
+const searchQuery = ref('');
+const filterStatus = ref('all');
+const filterMissing = ref('all');
+const filterGaps = ref('all');
+const sortKey = ref('last_checked_at');
+const sortOrder = ref('desc');
+const tempTotalEpisodes = ref(0);
+const activeTab = ref('seasons');
+const showConfigModal = ref(false);
+const configSaving = ref(false);
+
+const watchlistConfig = ref({
+  auto_pending: { 
+      enabled: false, 
+      days: 30, 
+      episodes: 1, 
+      default_total_episodes: 99
+  },
+  auto_pause: 0,
+  douban_count_correction: false,
+  auto_resub_ended: false,
+  auto_resub_ended_timeout_days: 7,
+  auto_delete_old_files: false,
+  auto_delete_mp_history: false,
+  auto_delete_download_tasks: false,
+  sync_mp_subscription: false,
+  revival_check_days: 365,
+  tg_channel_tracking: false
+});
+
+const openConfigModal = async () => {
+  showConfigModal.value = true;
+  try {
+    const { data } = await axios.get('/api/watchlist/settings');
+    if (data) {
+       watchlistConfig.value = {
+         auto_pending: { 
+           enabled: data.auto_pending?.enabled ?? false,
+           days: data.auto_pending?.days ?? 30,
+           episodes: data.auto_pending?.episodes ?? 1,
+           default_total_episodes: data.auto_pending?.default_total_episodes ?? 99
+         },
+         auto_pause: data.auto_pause ?? 0,
+         douban_count_correction: data.douban_count_correction ?? false,
+         auto_resub_ended: data.auto_resub_ended ?? false,
+         auto_resub_ended_timeout_days: data.auto_resub_ended_timeout_days ?? 7,
+         auto_delete_old_files: data.auto_delete_old_files ?? false,
+         auto_delete_mp_history: data.auto_delete_mp_history ?? false,
+         auto_delete_download_tasks: data.auto_delete_download_tasks ?? false,
+         enable_backfill: data.enable_backfill ?? false,
+         sync_mp_subscription: data.sync_mp_subscription ?? false,
+         revival_check_days: data.revival_check_days ?? 365,
+         tg_channel_tracking: data.tg_channel_tracking ?? false
+       };
+    }
+  } catch (e) {
+    console.warn('获取追剧配置失败或无配置，使用默认值', e);
+  }
+};
+
+const saveConfig = async () => {
+  configSaving.value = true;
+  try {
+    await axios.post('/api/watchlist/settings', watchlistConfig.value);
+    message.success('配置保存成功');
+    showConfigModal.value = false;
+  } catch (e) {
+    message.error('保存失败: ' + (e.response?.data?.error || e.message));
+  } finally {
+    configSaving.value = false;
+  }
+};
+
+const triggerBackfillTask = async () => {
+  dialog.info({
+    title: '补全旧季',
+    content: '确定要扫描数据库并自动待订阅所有缺失的旧季吗？\n\n逻辑说明：\n1. 仅针对“非最新季”的缺失季。\n2. 仅针对“未入库”且“未忽略”的季。',
+    positiveText: '确定执行',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      isBackfilling.value = true;
+      try {
+        const response = await axios.post('/api/tasks/run', { task_name: 'scan_old_seasons_backfill' });
+        message.success(response.data.message || '补全任务已启动！');
+      } catch (err) {
+        message.error(err.response?.data?.error || '启动任务失败。');
+      } finally {
+        isBackfilling.value = false;
+      }
+    }
+  });
+};
+
+const hasMissingSeasons = (item) => {
+  const data = item.missing_info;
+  return data?.missing_seasons?.length > 0;
+};
+
+const hasGaps = (item) => {
+  const data = item.missing_info;
+  return Array.isArray(data?.seasons_with_gaps) && data.seasons_with_gaps.length > 0;
+};
+
+const hasMissing = (item) => {
+  return hasMissingSeasons(item) || hasGaps(item);
+};
+
+const getMissingCountText = (item) => {
+  if (!hasMissing(item)) return '';
+  const data = item.missing_info;
+  const season_count = data?.missing_seasons?.length || 0;
+  const gaps_count = (Array.isArray(data?.seasons_with_gaps) && data.seasons_with_gaps.length > 0) ? 1 : 0;
+  
+  let parts = [];
+  if (season_count > 0) parts.push(`缺 ${season_count} 季`);
+  if (gaps_count > 0) parts.push(`有分集缺失`);
+  return parts.join(' | ');
+};
+
+const statusFilterOptions = [
+  { label: '所有状态', value: 'all' },
+  { label: '追剧中', value: 'Watching' },
+  { label: '已暂停', value: 'Paused' },
+  { label: '待定中', value: 'Pending' },
+];
+const missingFilterOptions = computed(() => {
+    return [
+      { label: '缺季筛选', value: 'all' },
+      { label: '有缺季', value: 'yes' },
+      { label: '无缺季', value: 'no' },
+    ];
+});
+const gapsFilterOptions = [
+    { label: '缺集筛选', value: 'all' },
+    { label: '有缺集', value: 'yes' },
+    { label: '无缺集', value: 'no' },
+];
+const sortKeyOptions = [
+  { label: '按上次检查时间', value: 'last_checked_at' },
+  { label: '按剧集名称', value: 'item_name' },
+  { label: '按添加时间', value: 'added_at' },
+  { label: '按发行年份', value: 'release_year' },
+];
+
+const batchActions = computed(() => {
+  const removeAction = {
+    label: '批量移除',
+    key: 'remove',
+    icon: () => h(NIcon, { component: TrashIcon })
+  };
+
+  if (currentView.value === 'inProgress') {
+    return [
+      {
+        label: '强制完结',
+        key: 'forceEnd',
+        icon: () => h(NIcon, { component: ForceEndIcon })
+      },
+      removeAction
+    ];
+  } 
+  else if (currentView.value === 'completed') {
+    const actions = [
+      {
+        label: '重新追剧',
+        key: 'rewatch',
+        icon: () => h(NIcon, { component: WatchingIcon })
+      }
+    ];
+
+    const hasGapsInSelection = filteredWatchlist.value
+      .filter(item => selectedItems.value.includes(item.tmdb_id))
+      .some(hasGaps);
+
+    actions.push(removeAction);
+    return actions;
+  }
+
+  return []; 
+});
+
+const filteredWatchlist = computed(() => {
+  let list = rawWatchlist.value;
+
+  // 1. 基础过滤：搜索 (通用)
+  if (searchQuery.value) {
+    const query = searchQuery.value.toLowerCase();
+    list = list.filter(item => item.item_name.toLowerCase().includes(query));
+  }
+
+  // 2. 视图分流
+  if (currentView.value === 'inProgress') {
+    // --- 追剧中视图 ---
+    list = list.filter(item => ['Watching', 'Paused', 'Pending'].includes(item.status));
+    
+    if (filterStatus.value !== 'all') {
+      list = list.filter(item => item.status === filterStatus.value);
+    }
+    // 追剧中：应用缺季筛选
+    if (filterMissing.value !== 'all') {
+      const hasMissingValue = filterMissing.value === 'yes';
+      list = list.filter(item => hasMissingSeasons(item) === hasMissingValue);
+    }
+    // 追剧中：应用缺集筛选
+    if (filterGaps.value !== 'all') {
+       const hasGapsValue = filterGaps.value === 'yes';
+       list = list.filter(item => hasGaps(item) === hasGapsValue);
+    }
+
+  } else if (currentView.value === 'completed') {
+    // --- 已完结视图：聚合逻辑 ---
+    
+    // 1. 先找到所有包含至少一个“已完结”季度的父剧集 ID
+    //    (如果不这样筛选，那些纯粹还在追、没有一季看完的剧也会跑进来)
+    const completedParentIds = new Set(
+      list.filter(item => item.status === 'Completed').map(i => i.parent_tmdb_id)
+    );
+
+    // 2. 获取这些剧集名下的【所有】季度数据
+    //    关键点：这里不再只 filter 'Completed'，而是把该剧的 Watching/Paused 季度也拿进来
+    const seasonsToAggregate = list.filter(item => completedParentIds.has(item.parent_tmdb_id));
+
+    const groups = {};
+    
+    // 3. 对所有相关季度进行遍历聚合
+    seasonsToAggregate.forEach(season => {
+      const pid = season.parent_tmdb_id;
+      if (!groups[pid]) {
+        groups[pid] = { 
+          ...season, 
+          item_name: season.item_name.replace(/ 第 \d+ 季$/, ''), // 去掉季号作为总标题
+          collected_count: 0, // 重置计数，下面累加
+          total_count: 0,     // 重置计数，下面累加
+          status: season.series_status, 
+          is_aggregated: true,
+          
+          seasons_contains: [], 
+          seasons_missing: [],  
+          seasons_airing: []    
+        };
+      }
+
+      // 累加集数
+      groups[pid].collected_count += (season.collected_count || 0);
+      groups[pid].total_count += (season.total_count || 0);
+      
+      // ★★★ 分类逻辑 ★★★
+      const isInLibrary = (season.collected_count > 0);
+      
+      if (isInLibrary) {
+        // 只要在库，就算包含
+        // 注意：为了避免重复显示，通常 Completed 的才放入 seasons_contains，或者全部放入
+        // 根据你之前的逻辑，这里是放入所有在库的
+        if (season.status === 'Completed') {
+             groups[pid].seasons_contains.push(season.season_number);
+        } else {
+             // 如果在库但不是 Completed，通常也算 contains，但为了区分显示：
+             groups[pid].seasons_contains.push(season.season_number);
+        }
+        
+        // 2. 判断是否连载中：在库 且 状态是 Watching/Paused
+        if (season.status === 'Watching' || season.status === 'Paused') {
+           groups[pid].seasons_airing.push(season.season_number);
+        }
+      } else {
+        // 3. 缺失
+        groups[pid].seasons_missing.push(season.season_number);
+      }
+      
+      // 更新时间取最新的
+      if (new Date(season.last_checked_at) > new Date(groups[pid].last_checked_at)) {
+        groups[pid].last_checked_at = season.last_checked_at;
+      }
+    });
+
+    // C. 转回数组
+    list = Object.values(groups);
+
+    // 1. 缺季筛选 (Missing Seasons)
+    // 注意：missing_info 来自父剧集，所以聚合对象的 missing_info 是准确的
+    if (filterMissing.value !== 'all') {
+      const hasMissingValue = filterMissing.value === 'yes';
+      list = list.filter(item => hasMissingSeasons(item) === hasMissingValue);
+    }
+
+    // 2. 缺集筛选 (Gaps)
+    if (filterGaps.value !== 'all') {
+       const hasGapsValue = filterGaps.value === 'yes';
+       list = list.filter(item => hasGaps(item) === hasGapsValue);
+    }
+  }
+
+  // 3. 排序 (通用)
+  list.sort((a, b) => {
+    let valA, valB;
+    switch (sortKey.value) {
+      case 'item_name':
+        valA = a.item_name || '';
+        valB = b.item_name || '';
+        return sortOrder.value === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+      case 'added_at':
+        valA = a.added_at ? new Date(a.added_at).getTime() : 0;
+        valB = b.added_at ? new Date(b.added_at).getTime() : 0;
+        break;
+      case 'release_year':
+        valA = a.release_year || 0;
+        valB = b.release_year || 0;
+        break;
+      case 'last_checked_at':
+      default:
+        valA = a.last_checked_at ? new Date(a.last_checked_at).getTime() : 0;
+        valB = b.last_checked_at ? new Date(b.last_checked_at).getTime() : 0;
+        break;
+    }
+    return sortOrder.value === 'asc' ? valA - valB : valB - valA;
+  });
+
+  return list;
+});
+
+// 辅助函数：将数字数组格式化为范围字符串 (如 "S1-S4, S6")
+const formatSeasonRange = (numbers) => {
+  if (!numbers || numbers.length === 0) return '';
+  // 排序
+  const sorted = [...numbers].sort((a, b) => a - b);
+  const ranges = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === prev + 1) {
+      prev = sorted[i];
+    } else {
+      ranges.push(start === prev ? `S${start}` : `S${start}-S${prev}`);
+      start = sorted[i];
+      prev = sorted[i];
+    }
+  }
+  ranges.push(start === prev ? `S${start}` : `S${start}-S${prev}`);
+  return ranges.join(', ');
+};
+
+// 计算剧集层面的精致状态 
+const getSeriesStatusUI = (item) => {
+  const tmdbStatus = item.tmdb_status;
+  const internalStatus = item.status; // 'Watching', 'Paused', 'Completed', 'Pending'
+  const nextEp = item.next_episode_to_air; // 后端传来的下一集信息
+
+  if (internalStatus === 'Pending') {
+    return { text: '待定中', type: 'info', icon: PendingIcon, color: undefined };
+  }
+
+  if (internalStatus === 'Watching' || internalStatus === 'Paused') {
+    return { text: '已回归', type: 'success', icon: WatchingIcon, color: undefined };
+  }
+
+  if (internalStatus === 'Completed') {
+      if (tmdbStatus === 'Ended' || tmdbStatus === 'Canceled') {
+          return { text: '已完结', type: 'default', icon: CompletedIcon, color: undefined };
+      }
+
+      if (tmdbStatus === 'Returning Series' || tmdbStatus === 'In Production' || tmdbStatus === 'Planned') {
+          if (nextEp && nextEp.air_date) {
+               return { text: '待回归', type: 'warning', icon: PausedIcon, color: undefined };
+          }
+          
+          return { text: '已完结', type: 'default', icon: CompletedIcon, color: undefined };
+      }
+  }
+
+  // 3. 兜底
+  return { text: '已完结', type: 'default', icon: CompletedIcon, color: undefined };
+};
+
+const renderedWatchlist = computed(() => {
+  return filteredWatchlist.value.slice(0, displayCount.value);
+});
+const hasMore = computed(() => {
+  return displayCount.value < filteredWatchlist.value.length;
+});
+const emptyStateDescription = computed(() => {
+  if (rawWatchlist.value.length > 0 && filteredWatchlist.value.length === 0) {
+    return '没有匹配当前筛选条件的剧集。';
+  }
+  if (currentView.value === 'inProgress') {
+    return '追剧列表为空，快去“手动处理”页面搜索并添加你正在追的剧集吧！';
+  }
+  return '还没有已完结的剧集。';
+});
+
+const missingData = computed(() => {
+  const defaults = { 
+    missing_seasons: [], 
+    seasons_with_gaps: []
+  };
+  const infoFromServer = selectedSeries.value?.missing_info;
+  
+  if (infoFromServer && !Array.isArray(infoFromServer.seasons_with_gaps)) {
+    infoFromServer.seasons_with_gaps = [];
+  }
+
+  return { ...defaults, ...infoFromServer };
+});
+
+const nextEpisode = (item) => {
+  const ep = item.next_episode_to_air;
+  if (!ep) return null;
+  // 核心修复：只有当待播集的季号等于当前卡片的季号时，才显示！
+  if (ep.season_number === item.season_number) {
+    return ep;
+  }
+  return null;
+};
+
+const toggleSelection = (itemId, event, index) => {
+  if (!event) return;
+  if (event.shiftKey && lastSelectedIndex.value !== null) {
+    const start = Math.min(lastSelectedIndex.value, index);
+    const end = Math.max(lastSelectedIndex.value, index);
+    const idsInRange = renderedWatchlist.value.slice(start, end + 1).map(i => i.tmdb_id);
+    const isCurrentlySelected = selectedItems.value.includes(itemId);
+    const willSelect = !isCurrentlySelected;
+    if (willSelect) {
+      const newSet = new Set(selectedItems.value);
+      idsInRange.forEach(id => newSet.add(id));
+      selectedItems.value = Array.from(newSet);
+    } else {
+      selectedItems.value = selectedItems.value.filter(id => !idsInRange.includes(id));
+    }
+  } else {
+    const idx = selectedItems.value.indexOf(itemId);
+    if (idx > -1) {
+      selectedItems.value.splice(idx, 1);
+    } else {
+      selectedItems.value.push(itemId);
+    }
+  }
+  lastSelectedIndex.value = index;
+};
+
+const handleBatchAction = (key) => {
+  // ★★★ 通用逻辑：将选中的“季ID”转换为去重后的“父剧集ID” ★★★
+  const getParentIds = () => {
+    // 1. 在原始列表中找到选中的那些项目
+    const selectedItemObjects = rawWatchlist.value.filter(i => selectedItems.value.includes(i.tmdb_id));
+    // 2. 提取 parent_tmdb_id 并去重 (Set)
+    return [...new Set(selectedItemObjects.map(i => i.parent_tmdb_id))];
+  };
+
+  if (key === 'forceEnd') {
+    const parentIds = getParentIds(); // 获取剧集ID
+    dialog.warning({
+      title: '确认操作',
+      content: `确定要将选中的 ${parentIds.length} 部剧集标记为“强制完结”吗？`,
+      positiveText: '确定',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        try {
+          // ★★★ 传 parentIds 给后端 ★★★
+          const response = await axios.post('/api/watchlist/batch_force_end', { item_ids: parentIds });
+          message.success(response.data.message || '批量操作成功！');
+          await fetchWatchlist();
+          selectedItems.value = [];
+        } catch (err) {
+          message.error(err.response?.data?.error || '批量操作失败。');
+        }
+      }
+    });
+  }
+  else if (key === 'rewatch') {
+    const parentIds = getParentIds(); // 获取剧集ID
+    dialog.info({
+      title: '确认操作',
+      content: `确定要将选中的 ${parentIds.length} 部剧集的状态改回“追剧中”吗？`,
+      positiveText: '确定',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        try {
+          // ★★★ 传 parentIds 给后端 ★★★
+          const response = await axios.post('/api/watchlist/batch_update_status', { item_ids: parentIds, new_status: 'Watching' });
+          message.success(response.data.message || '批量操作成功！');
+          // 重新追剧后，通常希望留在当前视图或刷新列表，这里简单刷新即可
+          await fetchWatchlist(); 
+          selectedItems.value = [];
+          currentView.value = 'inProgress'; // 自动切回追剧中视图方便查看
+        } catch (err) {
+          message.error(err.response?.data?.error || '批量操作失败。');
+        }
+      }
+    });
+  }
+  else if (key === 'remove') {
+    const parentIds = getParentIds(); // 获取剧集ID
+    dialog.warning({
+      title: '确认移除',
+      content: `确定要从追剧列表中移除选中的 ${parentIds.length} 个项目吗？此操作不可恢复。`,
+      positiveText: '确定移除',
+      negativeText: '取消',
+      onPositiveClick: async () => {
+        try {
+          // ★★★ 传 parentIds 给后端 ★★★
+          const response = await axios.post('/api/watchlist/batch_remove', {
+            item_ids: parentIds
+          });
+          message.success(response.data.message || '批量移除成功！');
+          await fetchWatchlist();
+          selectedItems.value = [];
+        } catch (err) {
+          message.error(err.response?.data?.error || '批量移除失败。');
+        }
+      }
+    });
+  }
+};
+
+const addAllSeriesToWatchlist = async () => {
+  isAddingAll.value = true;
+  try {
+    const response = await axios.post('/api/tasks/run', { task_name: 'add-all-series-to-watchlist' });
+    message.success(response.data.message || '任务已成功提交！');
+  } catch (err) {
+    message.error(err.response?.data?.error || '启动扫描任务失败。');
+  } finally {
+    isAddingAll.value = false;
+  }
+};
+
+const triggerSingleRefresh = async (itemId, itemName) => {
+  refreshingItems.value[itemId] = true;
+  try {
+    await axios.post(`/api/watchlist/refresh/${itemId}`);
+    message.success(`《${itemName}》的刷新任务已提交！`);
+    setTimeout(() => { fetchWatchlist(); }, 5000);
+  } catch (err) {
+    message.error(err.response?.data?.error || '启动刷新失败。');
+  } finally {
+    setTimeout(() => { refreshingItems.value[itemId] = false; }, 5000);
+  }
+};
+
+watch(currentView, () => {
+  displayCount.value = 30;
+  selectedItems.value = [];
+  lastSelectedIndex.value = null;
+  searchQuery.value = '';
+  filterStatus.value = 'all';
+  filterMissing.value = 'all';
+  filterGaps.value = 'all';
+});
+
+const loadMore = () => {
+  if (hasMore.value) {
+    displayCount.value = Math.min(displayCount.value + INCREMENT, filteredWatchlist.value.length);
+  }
+};
+
+const formatTimestamp = (timestamp) => {
+  if (!timestamp) return '从未';
+  try {
+    const localDate = new Date(timestamp);
+    return format(localDate, 'MM-dd HH:mm');
+  }
+  catch (e) {
+    return 'N/A';
+  }
+};
+
+const formatAirDate = (dateString) => {
+  if (!dateString) return '待定';
+  try { return format(parseISO(dateString), 'yyyy-MM-dd'); }
+  catch (e) { return 'N/A'; }
+};
+
+const getPosterUrl = (embyIds) => {
+  const itemId = embyIds?.[0];
+  if (!itemId) return '';
+  return `/image_proxy/Items/${itemId}/Images/Primary?maxHeight=480&tag=1`;
+};
+
+const openInEmby = (embyIds) => {
+  const itemId = embyIds?.[0];
+  const embyServerUrl = configModel.value?.emby_server_url;
+  if (!embyServerUrl || !itemId) return;
+  const baseUrl = embyServerUrl.endsWith('/') ? embyServerUrl.slice(0, -1) : embyServerUrl;
+  const serverId = configModel.value?.emby_server_id;
+  let finalUrl = `${baseUrl}/web/index.html#!/item?id=${itemId}${serverId ? `&serverId=${serverId}` : ''}`;
+  window.open(finalUrl, '_blank');
+};
+
+const statusInfo = (status) => {
+  const map = {
+    'Watching': { type: 'success', text: '追剧中', icon: WatchingIcon, next: 'Paused', nextText: '暂停' },
+    'Paused': { type: 'warning', text: '已暂停', icon: PausedIcon, next: 'Watching', nextText: '继续追' },
+    'Completed': { type: 'default', text: '已完结', icon: CompletedIcon, next: 'Watching', nextText: '重新追' },
+    'Pending': { type: 'info', text: '待定中', icon: PendingIcon, next: 'Watching', nextText: '强制追剧' },
+  };
+  return map[status] || map['Paused'];
+};
+
+const translateTmdbStatus = (status) => {
+  const statusMap = {
+    "Returning Series": "连载中", "Ended": "已完结", "Canceled": "已取消",
+    "In Production": "制作中", "Planned": "计划中", "Pilot": "试播"
+  };
+  return statusMap[status] || status;
+};
+
+const getSmartTMDbStatusText = (item) => {
+  if (item.status === 'Completed' && (item.tmdb_status === 'Ended' || item.tmdb_status === 'Canceled')) {
+    return '待回归';
+  }
+  return translateTmdbStatus(item.tmdb_status);
+};
+
+const getSmartTMDbStatusType = (item) => {
+  return getSmartTMDbStatusText(item) === '待回归' ? 'info' : 'default';
+};
+
+const fetchWatchlist = async () => {
+  isLoading.value = true;
+  error.value = null;
+  try {
+    const response = await axios.get('/api/watchlist');
+    rawWatchlist.value = response.data;
+  } catch (err) {
+    error.value = err.response?.data?.error || '获取追剧列表失败。';
+  } finally {
+    isLoading.value = false;
+  }
+};
+
+const updateStatus = async (itemId, newStatus) => {
+  const item = rawWatchlist.value.find(i => i.tmdb_id === itemId);
+  if (!item) return;
+
+  const oldStatus = item.status;
+  const parentId = item.parent_tmdb_id; 
+
+  const relatedItems = rawWatchlist.value.filter(i => i.parent_tmdb_id === parentId);
+  relatedItems.forEach(i => i.status = newStatus);
+  
+  // ★★★ 核心修复：手动触发视图更新 ★★★
+  triggerRef(rawWatchlist);
+
+  try {
+    await axios.post('/api/watchlist/update_status', { 
+      item_id: parentId, 
+      new_status: newStatus 
+    });
+    message.success('状态更新成功！');
+  } catch (err) {
+    relatedItems.forEach(i => i.status = oldStatus);
+    // ★★★ 核心修复：失败回滚后也要手动触发视图更新 ★★★
+    triggerRef(rawWatchlist);
+    message.error(err.response?.data?.error || '更新状态失败。');
+  }
+};
+
+const removeFromWatchlist = async (seriesId, itemName) => {
+  try {
+    await axios.post(`/api/watchlist/remove/${seriesId}`);
+    message.success(`已将《${itemName}》从追剧列表移除。`);
+    
+    // ★★★ 修正：比对 parent_tmdb_id，把该剧的所有季都移出视图 ★★★
+    rawWatchlist.value = rawWatchlist.value.filter(i => i.parent_tmdb_id !== seriesId);
+    
+    // 如果是在已完结视图（聚合模式），也需要确保清理干净
+    selectedItems.value = []; 
+  } catch (err) {
+    message.error(err.response?.data?.error || '移除失败。');
+  }
+};
+
+const triggerAllWatchlistUpdate = async () => {
+  isBatchUpdating.value = true;
+  try {
+    const response = await axios.post('/api/tasks/run', { task_name: 'process-watchlist' });
+    message.success(response.data.message || '所有追剧项目更新任务已启动！');
+  } catch (err) {
+    message.error(err.response?.data?.error || '启动更新任务失败。');
+  } finally {
+    isBatchUpdating.value = false;
+  }
+};
+
+const openMissingInfoModal = (item) => {
+  selectedSeries.value = item;
+  const info = item.missing_info || {};
+  if (info.missing_seasons && info.missing_seasons.length > 0) {
+    activeTab.value = 'seasons';
+  } else if (info.seasons_with_gaps && info.seasons_with_gaps.length > 0) {
+    activeTab.value = 'gaps';
+  } else {
+    activeTab.value = 'seasons';
+  }
+  showModal.value = true;
+};
+
+watch(() => props.taskStatus.is_running, (isRunning, wasRunning) => {
+  if (wasRunning && !isRunning) {
+    const lastAction = props.taskStatus.last_action;
+    const relevantActions = ['追剧', '扫描', '刷新'];
+    if (lastAction && relevantActions.some(action => lastAction.includes(action))) {
+      message.info('相关后台任务已结束，正在刷新追剧列表...');
+      fetchWatchlist();
+    }
+  }
+});
+
+// 计算进度百分比
+const calculateProgress = (item) => {
+  const total = item.total_count || 0;
+  const collected = item.collected_count || 0;
+  if (total === 0) return 0;
+  const percent = (collected / total) * 100;
+  return Math.min(percent, 100); // 封顶 100%
+};
+
+// 根据进度返回颜色状态
+const getProgressStatus = (item) => {
+  const p = calculateProgress(item);
+  if (p >= 100) return 'success';
+  return 'default'; // 使用默认主题色 (Primary)
+};
+
+const getProgressColor = (item) => {
+  const p = calculateProgress(item);
+  // 如果进度 >= 100，返回 undefined，让组件自动变绿 (Success状态)
+  if (p >= 100) return undefined;
+  
+  // 如果未完成，返回当前主题的主色调
+  return themeVars.value.primaryColor;
+};
+
+// 修正总集数
+const saveTotalEpisodes = async (item) => {
+  const newTotal = tempTotalEpisodes.value || item.collected_count;
+  try {
+    await axios.post('/api/watchlist/update_total_episodes', {
+      tmdb_id: item.tmdb_id,
+      total_episodes: newTotal,
+      item_type: 'Season'
+    });
+    message.success(`已将《${item.item_name}》总集数修正为 ${newTotal}`);
+    item.total_count = newTotal;
+    item.total_episodes_locked = true;
+    item.show_edit_popover = false; 
+    
+    // ★★★ 核心修复：手动触发视图更新 ★★★
+    triggerRef(rawWatchlist);
+  } catch (err) {
+    message.error('修正失败');
+  }
+};
 
 import { useResponsive } from '../composables/useResponsive';
 const { isMobile } = useResponsive();
 
-// --- 状态与数据 (共享) ---
-const loading = reactive({
-  core: true, library: true, system: true, subscription: true, rankings: true
-});
-
-const stats = reactive({
-  media_library: { cached_total: 0, mediainfo_backed_up_total: 0, mediainfo_hits_total: 0, movies_in_library: 0, series_in_library: 0, episodes_in_library: 0, resolution_stats: [] },
-  system: { translation_cache_count: 0, processed_log_count: 0, failed_log_count: 0 },
-  subscriptions_card: {
-    watchlist: { watching: 0, paused: 0, completed: 0 },
-    actors: { subscriptions: 0, tracked_total: 0, tracked_in_library: 0 },
-    resubscribe: { pending: 0 },
-    native_collections: { total: 0, count: 0, missing_items: 0 },
-    custom_collections: { total: 0, count: 0, missing_items: 0 },
-    quota: { 
-      mp: { available: 0, consumed: 0 }
-    }
-  },
-  release_group_ranking: [],
-  historical_release_group_ranking: []
-});
-
-const themeVars = useThemeVars();
-
-// --- API 请求 (共享) ---
-const fetchCore = async () => {
-  try {
-    const res = await axios.get('/api/database/stats/core');
-    if (res.data.status === 'success') {
-      Object.assign(stats.media_library, { 
-        cached_total: res.data.data.media_cached_total,
-        mediainfo_backed_up_total: res.data.data.mediainfo_backed_up_total,
-        mediainfo_hits_total: res.data.data.mediainfo_hits_total
-      });
-      Object.assign(stats.system, { });
-    }
-  } catch (e) { console.error(e); } finally { loading.core = false; }
-};
-const fetchLibrary = async () => {
-  try {
-    const res = await axios.get('/api/database/stats/library');
-    if (res.data.status === 'success') Object.assign(stats.media_library, res.data.data);
-  } catch (e) { console.error(e); } finally { loading.library = false; }
-};
-const fetchSystem = async () => {
-  try {
-    const res = await axios.get('/api/database/stats/system');
-    if (res.data.status === 'success') {
-      Object.assign(stats.system, res.data.data);
-    }
-  } catch (e) { console.error(e); } finally { loading.system = false; }
-};
-const fetchSubscription = async () => {
-  try {
-    const res = await axios.get('/api/database/stats/subscription');
-    if (res.data.status === 'success') Object.assign(stats.subscriptions_card, res.data.data);
-  } catch (e) { console.error(e); } finally { loading.subscription = false; }
-};
-const fetchRankings = async () => {
-  try {
-    const res = await axios.get('/api/database/stats/rankings');
-    if (res.data.status === 'success') {
-      stats.release_group_ranking = res.data.data.release_group_ranking;
-      stats.historical_release_group_ranking = res.data.data.historical_release_group_ranking;
-    }
-  } catch (e) { console.error(e); } finally { loading.rankings = false; }
-};
-
-// --- 计算属性 ---
-const resolutionChartOptions = computed(() => {
-  const chartData = stats.media_library.resolution_stats || [];
-  if (!chartData.length) {
-    return { series: [{ type: 'pie', data: [{ value: 1, name: '无数据' }] }] };
-  }
-  return {
-    color: [ '#5470C6', '#91CC75', '#FAC858', '#73C0DE' ],
-    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-    legend: {
-      show: !isMobile.value,
-      orient: 'vertical',
-      left: 'left',
-      top: 'center',
-      textStyle: { color: '#ccc' },
-      data: chartData.map(item => item.resolution || '未知')
-    },
-    series: [
-      {
-        name: '分辨率',
-        type: 'pie',
-        radius: isMobile.value ? ['40%', '60%'] : ['50%', '70%'],
-        center: isMobile.value ? ['50%', '50%'] : ['70%', '50%'],
-        avoidLabelOverlap: false,
-        itemStyle: { borderRadius: 8, borderColor: '#18181c', borderWidth: 2 },
-        label: { show: false },
-        labelLine: { show: false },
-        data: chartData.map(item => ({ value: item.count, name: item.resolution || '未知' }))
-      }
-    ]
-  };
-});
-
-const getIconPath = (groupName) => groupName ? `/icons/site/${groupName}.png` : '';
-const handleIconError = (e) => {
-  const img = e.target;
-  const currentSrc = img.src;
-  const defaultIcon = '/icons/site/pt.ico';
-  if (currentSrc.match(/\.png($|\?)/i)) {
-    img.src = currentSrc.replace(/\.png/i, '.ico');
-    return;
-  }
-  if (currentSrc.includes('pt.ico')) {
-    img.style.display = 'none';
-  } else {
-    img.src = defaultIcon;
-    img.style.display = 'inline-block';
-  }
-};
-
 onMounted(() => {
-  fetchCore(); fetchLibrary(); fetchSystem(); fetchSubscription(); fetchRankings();
+  fetchWatchlist();
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries[0].isIntersecting) {
+        loadMore();
+      }
+    },
+    { root: null, rootMargin: '0px', threshold: 0.1 }
+  );
+  if (loaderRef.value) {
+    observer.observe(loaderRef.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (observer) {
+    observer.disconnect();
+  }
+});
+
+watch(loaderRef, (newEl, oldEl) => {
+  if (oldEl && observer) observer.unobserve(oldEl);
+  if (newEl && observer) observer.observe(newEl);
 });
 </script>
 
 <style scoped>
-/* 通用样式 */
-.centered-statistic { text-align: center; }
-.stat-value { font-size: 1.8em; font-weight: 600; line-height: 1.2; }
-.section-title { font-size: 16px; font-weight: 600; color: var(--n-title-text-color); margin-bottom: 16px; }
-.site-icon { width: 18px; height: 18px; margin-right: 8px; object-fit: contain; border-radius: 2px; }
-.ranking-item { display: flex; align-items: center; width: 100%; font-size: 14px; }
-.ranking-index { font-weight: bold; color: var(--n-text-color-2); width: 25px; text-align: right; padding-right: 8px; flex-shrink: 0; }
-.ranking-count { color: var(--n-text-color-3); text-align: right; padding-left: 8px; flex-shrink: 0; white-space: nowrap; }
+/* 页面基础 */
+.watchlist-page { padding: 0 10px; }
+.center-container { display: flex; justify-content: center; align-items: center; height: calc(100vh - 200px); }
 
-/* PC 端专用样式 */
-.pc-ranking-name { font-weight: 500; width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
-.stat-block { text-align: center; }
-.stat-block-title { font-size: 14px; color: var(--n-text-color-2); margin-bottom: 12px; }
-.stat-item-group { display: flex; justify-content: center; gap: 32px; }
-.stat-item { text-align: center; }
-.stat-item-label { font-size: 13px; color: var(--n-text-color-3); margin-bottom: 4px; }
-.stat-item-value { font-size: 24px; font-weight: 600; line-height: 1.1; color: var(--n-statistic-value-text-color); }
-.quota-grid { align-items: center; }
-.quota-label-container { display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; color: var(--n-text-color-2); }
-
-/* Mobile 端专用样式 */
-.mobile-stat-value { font-size: 1.3em; font-weight: 600; }
-.mobile-label { font-size: 12px; color: var(--n-text-color-3); }
-.mobile-value { font-size: 18px; font-weight: 600; }
-.mobile-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
-.mobile-ranking-name { font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* ================= PC 数据看板：内部信息分组卡片化 ================= */
-.database-stats-page {
-  min-height: 100%;
+/* ★★★ Grid 布局 ★★★ */
+.responsive-grid {
+  display: grid;
+  gap: 16px;
+  /* 修改：手机端允许卡片更窄一点，或者直接设为 100% */
+  /* minmax(300px, 1fr) 在小屏手机(如iPhone SE 320px)上会导致溢出或贴边 */
+  /* 改为 minmax(0, 1fr) 让它自适应，或者设置一个更小的最小值 */
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
 
-/* 页面级隐藏原来的硬分割线，改用分组卡片表达层级 */
-.database-stats-page :deep(.n-divider) {
-  display: none !important;
-}
-
-/* 外层大卡片内容统一紧凑一点 */
-.database-stats-page :deep(.dashboard-card) {
-  overflow: hidden;
-}
-
-.database-stats-page :deep(.dashboard-card > .n-card__content) {
+.grid-item {
   height: 100%;
-  padding-top: 12px !important;
+  min-width: 0;
 }
 
-/* 左侧内部卡片 + 右侧已有 section-container 统一玻璃化 */
-.inner-section-card,
-.section-container,
-.ranking-panel {
+/* ★★★ 卡片容器 ★★★ */
+.series-card {
+  cursor: pointer;
+  transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+  height: 100%;
   position: relative;
-  box-sizing: border-box;
+  
+  /* ★★★ 核心 1：设定基准字号，所有内部元素都将基于此缩放 ★★★ */
+  font-size: calc(14px * var(--card-scale, 1)); 
+  
+  border-radius: calc(12px * var(--card-scale, 1));
+  overflow: hidden; 
+  border: 1px solid var(--n-border-color);
+}
+
+.series-card:hover {
+  transform: translateY(-4px);
+}
+
+.card-selected {
+  outline: 2px solid var(--n-color-primary);
+  outline-offset: -2px;
+}
+
+/* ★★★ 核心 2：强制 Naive UI 组件跟随缩放 ★★★ */
+/* 这段代码强制卡片内的所有文本、按钮、标签都继承上面的 font-size */
+.series-card :deep(.n-card__content),
+.series-card :deep(.n-button),
+.series-card :deep(.n-tag),
+.series-card :deep(.n-text),
+.series-card :deep(.n-ellipsis) {
+  font-size: inherit !important; 
+}
+
+/* 调整图标大小以适应缩放 */
+.series-card :deep(.n-icon) {
+  font-size: 1.2em !important; 
+}
+
+/* 恢复内边距 */
+.series-card.dashboard-card > :deep(.n-card__content) {
+  padding: calc(10px * var(--card-scale, 1)) !important; 
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+}
+
+/* ★★★ 内部布局：左右拉伸 ★★★ */
+.card-inner-layout {
+  display: flex;
+  flex-direction: row;
+  height: 100%;
   width: 100%;
-  max-width: 100%;
+  /* 关键：让海报和内容等高 */
+  align-items: stretch; 
+  gap: calc(12px * var(--card-scale, 1));
+}
+
+/* ★★★ 海报区域 ★★★ */
+.card-poster-container {
+  flex-shrink: 0; 
+  /* 宽度随比例缩放 */
+  width: calc(130px * var(--card-scale, 1));
+  /* 关键：高度设为 100%，让它自动填满父容器（父容器高度由右侧文字撑开） */
+  height: auto; 
+  min-height: 100%; 
+  
+  position: relative;
+  background-color: rgba(0,0,0,0.1);
+  border-radius: 8px;
   overflow: hidden;
-  padding: 18px 20px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(148, 177, 255, 0.10);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  backdrop-filter: var(--card-backdrop-filter, blur(10px));
-  -webkit-backdrop-filter: var(--card-backdrop-filter, blur(10px));
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
 }
 
-/* 用自己的 flex 栈替代 n-space，避免内部小卡片被 n-grid/padding 撑出外层 */
-.core-card-stack,
-.subscription-center-card {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-
-.core-card-stack { gap: 20px; }
-.subscription-center-card { gap: 16px; }
-
-.hero-stats-card {
-  flex: 0 0 auto;
-  padding: 14px 20px 18px;
-  background: rgba(255, 255, 255, 0.025);
-}
-
-.media-overview-card {
-  flex: 1 1 auto;
-  min-height: 320px;
-  display: flex;
-  flex-direction: column;
-}
-
-.media-overview-card .media-overview-grid {
-  flex: 1;
-}
-
-.system-cache-card {
-  flex: 0 0 auto;
-  padding-bottom: 20px;
-}
-
-.quota-section {
-  flex: 0 0 auto;
-  margin: 0 !important;
-  min-height: 92px;
-}
-
-.quota-section .quota-grid {
-  width: 100%;
-}
-
-.ranking-section {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.ranking-panel {
-  height: 100%;
-  padding: 14px 16px;
-  background: rgba(255, 255, 255, 0.026);
-}
-
-/* 分组标题：从普通标题改成小卡片标题 */
-.database-stats-page .section-title {
-  margin-bottom: 16px;
-  color: var(--accent-color, var(--n-primary-color)) !important;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-shadow: 0 0 10px var(--accent-glow-color, transparent);
-}
-
-/* 右侧统计块本身也做成更小一层的卡片，避免数字裸奔 */
-.database-stats-page .stat-block {
-  padding: 14px 12px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.032);
-  border: 1px solid rgba(148, 177, 255, 0.08);
-  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.database-stats-page .stat-block:hover {
-  background: rgba(255, 255, 255, 0.055);
-  border-color: rgba(148, 177, 255, 0.18);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-
-.database-stats-page .stat-block-title {
-  margin-bottom: 12px;
-  color: var(--n-text-color-2);
-  font-size: 13px;
+/* 新增：海报浮层 */
+.poster-overlay {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 20px 6px 4px 6px; /* 上方留出空间给渐变 */
+  background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.4) 60%, transparent 100%);
+  color: white;
+  font-size: 0.85em;
   font-weight: 600;
+  text-align: right; /* 数字靠右显示 */
+  pointer-events: none; /* 确保不阻挡点击 */
+}
+/* ★★★ 新增：恢复内部内容的点击响应 ★★★ */
+.overlay-content {
+  pointer-events: auto; /* 恢复鼠标响应 */
+  display: inline-block; /* 保持布局紧凑 */
 }
 
-.database-stats-page .stat-item-group {
+.episode-count {
+  text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  font-family: monospace; /* 等宽字体让数字对齐更好看 */
+}
+
+/* ★★★ 进度条分隔线 ★★★ */
+.progress-separator {
+  margin-top: auto; /* 将进度条推到底部 */
+  padding-top: 8px;
+  width: 100%;
+  opacity: 0.8;
+}
+
+.card-poster {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.card-poster :deep(img) {
+  width: 100%;
+  height: 100%;
+  /* 关键：Cover 模式，确保填满且不变形 */
+  object-fit: cover !important; 
+  display: block;
+  border-radius: 0 !important;
+}
+
+.poster-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background-color: var(--n-action-color);
+  color: var(--n-text-color-disabled);
+}
+
+/* ★★★ 内容区域 ★★★ */
+.card-content-container {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: calc(4px * var(--card-scale, 1));
+}
+
+.card-title {
+  font-weight: 600;
+  /* 标题稍微大一点 */
+  font-size: 1.1em !important; 
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.card-status-area {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px; /* 元素间距 */
+}
+
+.last-checked-text, .next-episode-text, .info-text {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  /* 辅助文字稍微小一点 */
+  font-size: 0.9em !important; 
+  line-height: 1.4;
+  opacity: 0.8;
+}
+
+/* ★★★ 底部按钮区域 ★★★ */
+.card-actions {
+  margin-top: auto; 
+  padding-top: 6px;
+  display: flex;
+  justify-content: center; 
+  align-items: center;
+  gap: calc(8px * var(--card-scale, 1));
+}
+
+/* 强制按钮变小以适应 */
+.card-actions :deep(.n-button) {
+  padding: 0 6px;
+  height: 24px; /* 强制限制高度，防止撑开 */
+  font-size: 0.9em !important;
+}
+
+/* 复选框 */
+.card-checkbox {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 10;
+  background-color: rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  padding: 2px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+}
+
+.series-card:hover .card-checkbox, 
+.card-checkbox.n-checkbox--checked { 
+  opacity: 1; 
+  visibility: visible; 
+}
+
+.loader-trigger {
+  height: 50px;
+  display: flex;
+  justify-content: center;
   align-items: center;
 }
 
-.database-stats-page .stat-item-label {
+.info-line {
+  display: flex;
+  align-items: center; /* 垂直居中对齐 */
+  line-height: 1.5;    /* 适当的行高 */
+}
+
+.icon-fix {
+  margin-right: 6px;   /* 图标和文字之间的间距 */
+  font-size: 14px;     /* 调整图标大小与文字协调，根据需要微调 */
+  color: var(--n-text-color-3); /* 让图标颜色也跟随 depth=3 变淡，或者直接删掉这行用默认色 */
+  opacity: 0.6;        /* 或者用透明度来模拟 depth=3 的效果 */
+}
+
+/* ★★★ 修复进度条背景色在亮色模式下看不清的问题 ★★★ */
+.progress-separator :deep(.n-progress-graph-line-rail) {
+  /* 亮色模式：使用深一点的灰色 (黑色的 15% 透明度) */
+  background-color: rgba(0, 0, 0, 0.15) !important; 
+}
+
+/* 暗色模式适配 */
+html.dark .progress-separator :deep(.n-progress-graph-line-rail) {
+  /* 暗色模式：使用浅一点的半透明白 (白色的 20% 透明度) */
+  background-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+.clickable-count {
+  cursor: pointer;
+  border-bottom: 1px dashed rgba(255,255,255,0.5); /* 加个虚线底边提示可点 */
+  transition: all 0.2s;
+}
+.clickable-count:hover {
+  color: var(--n-color-primary);
+  border-bottom-color: var(--n-color-primary);
+}
+
+/* ★★★ 设置模态框样式 ★★★ */
+.settings-container {
+  padding: 4px 0;
+}
+
+.settings-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--n-text-color-3);
+  margin-bottom: 8px;
+  padding-left: 4px;
+}
+
+.settings-card {
+  background-color: var(--n-card-color);
+  border: 1px solid var(--n-border-color);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.setting-item {
+  display: flex;
+  padding: 16px;
+  gap: 16px;
+  transition: background-color 0.2s;
+}
+
+.setting-item:hover {
+  background-color: rgba(128, 128, 128, 0.03); /* 极淡的悬停效果 */
+}
+
+.setting-icon {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 2px;
+  font-size: 20px;
+  color: var(--n-text-color-2);
+}
+
+.setting-content {
+  flex: 1;
+}
+
+.setting-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.setting-label {
+  font-weight: 500;
+  font-size: 15px;
+  color: var(--n-text-color-1);
+}
+
+.setting-desc {
   font-size: 12px;
-  opacity: 0.78;
+  color: var(--n-text-color-3);
+  line-height: 1.5;
 }
 
-.database-stats-page .stat-item-value {
-  font-size: 22px;
-  font-weight: 700;
+/* 子面板 (自动待定展开区域) */
+.setting-sub-panel {
+  margin-top: 12px;
+  padding: 12px;
+  background-color: rgba(128, 128, 128, 0.06);
+  border-radius: 6px;
 }
 
-.database-stats-page .quota-label-container {
-  justify-content: flex-start;
-  color: var(--accent-color, var(--n-primary-color)) !important;
+.sub-label {
+  font-size: 12px;
+  color: var(--n-text-color-2);
+  margin-bottom: 4px;
 }
 
-/* 发布组排行行项目也轻卡片化 */
-.database-stats-page .ranking-item {
-  min-height: 30px;
-  padding: 5px 6px;
-  border-radius: 10px;
-  transition: background-color 0.2s ease;
+.settings-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr; /* 两列等宽 */
+  gap: 24px; /* 列间距 */
+  align-items: start; /* 顶部对齐 */
 }
 
-.database-stats-page .ranking-item:hover {
-  background: rgba(255, 255, 255, 0.055);
+/* 手机端适配 */
+@media (max-width: 768px) {
+  .responsive-grid {
+    /* 手机端强制单列，或者双列看情况。单列通常展示信息更全 */
+    grid-template-columns: 1fr; 
+    gap: 12px;
+  }
+  
+  /* 修复卡片右侧切割：确保卡片内部容器不溢出 */
+  .series-card {
+    width: 100%; /* 强制占满 Grid 单元格 */
+    box-sizing: border-box; /* 包含边框和内边距 */
+  }
+  
+  /* 调整海报宽度，手机上稍微窄一点，给右侧留空间 */
+  .card-poster-container {
+    width: 100px !important; /* 覆盖原来的计算值 */
+  }
+  
+  /* 调整右侧内容区域 */
+  .card-content-container {
+    /* 关键：防止 flex 子项溢出 */
+    min-width: 0; 
+    width: 0; /* 配合 flex-grow: 1 使用，强制触发文本截断 */
+    flex: 1;
+  }
+  
+  /* 调整标题大小 */
+  .card-title {
+    font-size: 1em !important;
+  }
+  
+  /* 调整底部按钮间距 */
+  .card-actions {
+    gap: 4px;
+    justify-content: flex-start; /* 手机端靠左对齐可能更好，或者保持居中 */
+  }
+  
+  /* 隐藏部分不重要的图标/文字以节省空间 */
+  .info-line {
+    font-size: 0.85em;
+  }
 }
-
-.database-stats-page .ranking-index {
-  color: var(--accent-color, var(--n-primary-color));
-}
-
-.database-stats-page .chart {
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.20));
-}
-
-/* 手机端顺手保持玻璃化一致 */
-.mobile-container :deep(.n-card) {
-  background: rgba(255, 255, 255, 0.045) !important;
-  border: 1px solid rgba(148, 177, 255, 0.10) !important;
-  backdrop-filter: var(--card-backdrop-filter, blur(10px));
-  -webkit-backdrop-filter: var(--card-backdrop-filter, blur(10px));
-}
-
 </style>
