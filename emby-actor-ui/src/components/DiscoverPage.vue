@@ -10,6 +10,7 @@
             <template #header>
               <span class="card-title">筛选条件</span>
             </template>
+            <div class="filter-section">
             <n-space vertical size="large">
               <n-space align="center">
                 <label>搜索:</label>
@@ -154,6 +155,7 @@
                 </n-switch>
               </n-space>
             </n-space>
+            </div>
           </n-card>
         </n-gi>
         <!-- 右侧“每日推荐”面板 -->
@@ -1179,5 +1181,30 @@ onUnmounted(() => {
   cursor: not-allowed;
   pointer-events: none;
   opacity: 0.5;
+}
+.filter-section .n-space-align-center {
+  background: var(--card-bg-color);
+  border-radius: var(--radius-inner);
+  padding: 10px 14px;
+  border: 1px solid var(--card-border-color);
+  backdrop-filter: var(--card-backdrop-filter, blur(10px));
+  -webkit-backdrop-filter: var(--card-backdrop-filter, blur(10px));
+}
+.filter-section label {
+  min-width: 72px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-color);
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .filter-section .n-space-align-center {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filter-section label {
+    min-width: 60px;
+  }
 }
 </style>
