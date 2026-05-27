@@ -984,19 +984,31 @@ const setRandomTheme = () => {
   border-radius: var(--radius-card) !important;
   padding: 0 12px !important;
   overflow: hidden !important;
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
   transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
 /* 菜单项 hover */
 .ios-menu .n-menu-item-content:hover {
   background: rgba(128, 128, 128, 0.06) !important;
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
 }
 
-/* 菜单项 active */
+/* 菜单项 active — 液态玻璃 */
 .ios-menu .n-menu-item-content--selected,
 .ios-menu .n-menu-item-content--child-active {
-  background: rgba(128, 128, 128, 0.12) !important;
+  background: rgba(128, 128, 128, 0.10) !important;
   border-radius: var(--radius-card) !important;
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.ios-menu .n-menu-item-content--selected:hover,
+.ios-menu .n-menu-item-content--child-active:hover {
+  background: rgba(128, 128, 128, 0.14) !important;
 }
 
 .ios-menu .n-menu-item-content--selected .n-menu-item-content__icon,
@@ -1021,19 +1033,28 @@ const setRandomTheme = () => {
   color: var(--accent-color) !important;
 }
 
-/* 折叠态 */
+/* 折叠态 — 液态玻璃 */
 .ios-menu.n-menu--collapsed .n-menu-item {
   margin: 0 auto 4px auto !important;
 }
 
 .ios-menu.n-menu--collapsed .n-menu-item-content {
   justify-content: center;
-  padding: 0 !important;
+  padding: 6px !important;
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+}
+
+.ios-menu.n-menu--collapsed .n-menu-item-content--selected,
+.ios-menu.n-menu--collapsed .n-menu-item-content--child-active {
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 .ios-menu.n-menu--collapsed .n-menu-item-content__icon {
   font-size: 20px !important;
-  opacity: 0.7;
+  opacity: 0.8;
 }
 
 /* ================= 移动端侧栏 (iOS Files 抽屉风格) ================= */
