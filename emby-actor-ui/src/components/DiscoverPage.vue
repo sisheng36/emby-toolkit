@@ -475,10 +475,8 @@ const normalizePortalStatus = (rawStatus, fallbackStatus = 'WANTED') => {
 };
 
 const sentinel = ref(null);
-const isMobile = ref(false);
-const checkMobile = () => {
-  isMobile.value = window.innerWidth < 768;
-};
+import { useResponsive } from '../composables/useResponsive';
+const { isMobile } = useResponsive();
 
 // ★★★ 季选择模态框相关状态 ★★★
 const showSeasonModal = ref(false);
@@ -903,8 +901,6 @@ watch(searchQuery, (newValue) => { resetAndFetch(); });
 watch([() => filters.sort_by, () => filters.vote_average_gte, selectedGenres, selectedRegions, selectedLanguage, selectedKeywords, selectedStudios, genreFilterMode, yearFrom, yearTo, selectedRating, hideInLibrary], () => { resetAndFetch(); }, { deep: true });
 let observer = null;
 onMounted(() => {
-  checkMobile();
-  window.addEventListener('resize', checkMobile);
   fetchGenres();
   fetchCountries();
   fetchLanguages();
@@ -912,7 +908,7 @@ onMounted(() => {
   fetchStudios();
   fetchRatings();
   fetchEmbyConfig(); 
-  fetchSubscriptionStatus(); // ★ 获取订阅状态
+  fetchSubscriptionStatus();
   fetchRecommendationPool();
   resetAndFetch();
   observer = new IntersectionObserver((entries) => {
@@ -921,7 +917,6 @@ onMounted(() => {
   if (sentinel.value) { observer.observe(sentinel.value); }
 });
 onUnmounted(() => { 
-  window.removeEventListener('resize', checkMobile);
   if (observer) { observer.disconnect(); } 
 });
 </script>
